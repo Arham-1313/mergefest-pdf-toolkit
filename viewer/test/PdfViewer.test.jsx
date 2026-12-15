@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cappedPixelRatio, MAX_CANVAS_DIMENSION, MAX_CANVAS_PIXELS } from "../src/layout.js";
 import PdfViewer from "../src/PdfViewer.jsx";
@@ -151,6 +151,138 @@ describe("PdfViewer", () => {
 
     rerender(<PdfViewer url="/notice.pdf" fileName="Exam: autumn 2026/27.pdf" />);
     expect(screen.getByText("Download")).toHaveAttribute("download", "Exam- autumn 2026-27.pdf");
+  });
+
+  describe("title", () => {
+    it("shows nothing and isn't a named region without the prop", async () => {
+      render(<PdfViewer url="/notice.pdf" />);
+      await screen.findByText("1 / 3");
+
+      expect(document.querySelector(".ptk-title")).toBeNull();
+      expect(screen.queryByRole("region")).toBeNull();
+      expect(pdf.getMetadata).not.toHaveBeenCalled();
+    });
+
+    it("shows the given title, with the full title on hover", async () => {
+      const title = "Hostel and mess fee for the spring semester";
+      render(<PdfViewer url="/notice.pdf" title={title} />);
+
+      const shown = await screen.findByText(title);
+      expect(shown).toHaveAttribute("title", title);
+      expect(screen.getByRole("region", { name: title })).toHaveClass("ptk-viewer");
+    });
+
+    it("shows a title in Hindi", async () => {
+      const title = "छात्रावास एवं भोजनालय शुल्क, वसंत सत्र 2027";
+      render(<PdfViewer url="/notice.pdf" title={title} />);
+
+      expect(await screen.findByText(title)).toHaveAttribute("dir", "auto");
+      expect(screen.getByRole("region", { name: title })).toBeInTheDocument();
+    });
+
+    it("shows nothing for a blank title", async () => {
+      render(<PdfViewer url="/notice.pdf" title={"  \n "} />);
+      await screen.findByText("1 / 3");
+
+      expect(document.querySelector(".ptk-title")).toBeNull();
+      expect(screen.queryByRole("region")).toBeNull();
+    });
+
+    it("uses the title stored in the PDF with title={true}", async () => {
+      pdf = fakePdf([PAGE], { info: { Title: "Info title" }, xmp: { "dc:title": "XMP title" } });
+      render(<PdfViewer url="/notice.pdf" title />);
+
+      expect(await screen.findByText("XMP title")).toBeInTheDocument();
+      expect(screen.getByRole("region", { name: "XMP title" })).toBeInTheDocument();
+    });
+
+    it("falls back to the document info title when the XMP one is unusable", async () => {
+      pdf = fakePdf([PAGE], {
+        info: { Title: "  Library   rules  " },
+        xmp: { "dc:title": "Untitled" },
+      });
+      render(<PdfViewer url="/notice.pdf" title />);
+
+      expect(await screen.findByText("Library rules")).toBeInTheDocument();
+    });
+
+    it("shows nothing when the PDF has no title, or a blank one", async () => {
+      pdf = fakePdf([PAGE], { info: { Title: "   " } });
+      render(<PdfViewer url="/notice.pdf" title />);
+      await screen.findByText("1 / 1");
+      await waitFor(() => expect(pdf.getMetadata).toHaveBeenCalled());
+      await act(async () => {});
+
+      expect(document.querySelector(".ptk-title")).toBeNull();
+      expect(screen.queryByRole("region")).toBeNull();
+    });
+
+    it("shows nothing when the metadata can't be read", async () => {
+      pdf.getMetadata.mockRejectedValue(new Error("Bad XMP"));
+      render(<PdfViewer url="/notice.pdf" title />);
+      await screen.findByText("1 / 3");
+      await act(async () => {});
+
+      expect(document.querySelector(".ptk-title")).toBeNull();
+    });
+
+    it("never shows the previous document's title after switching", async () => {
+      pdf = fakePdf([PAGE], { info: { Title: "Exam schedule" } });
+      const { rerender } = render(<PdfViewer url="/first.pdf" title />);
+      expect(await screen.findByText("Exam schedule")).toBeInTheDocument();
+
+      let finishMetadata;
+      pdf = fakePdf([PAGE, PAGE], { info: { Title: "Library rules" } });
+      pdf.getMetadata.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finishMetadata = () => resolve({ info: { Title: "Library rules" }, metadata: null });
+          }),
+      );
+      rerender(<PdfViewer url="/second.pdf" title />);
+
+      expect(screen.queryByText("Exam schedule")).toBeNull();
+      await screen.findByText("1 / 2");
+      expect(screen.queryByText("Exam schedule")).toBeNull();
+      expect(document.querySelector(".ptk-title")).toBeNull();
+
+      await act(async () => finishMetadata());
+      expect(screen.getByText("Library rules")).toBeInTheDocument();
+    });
+
+    it("never shows the previous title when a given title changes with the document", async () => {
+      const { rerender } = render(<PdfViewer url="/first.pdf" title="Exam schedule" />);
+      expect(await screen.findByText("Exam schedule")).toBeInTheDocument();
+
+      rerender(<PdfViewer url="/second.pdf" />);
+
+      expect(screen.queryByText("Exam schedule")).toBeNull();
+      expect(screen.queryByRole("region")).toBeNull();
+    });
+
+    describe("in a narrow viewer", () => {
+      beforeEach(() => {
+        // jsdom has no layout, so pretend every element is 320px wide. This
+        // shadows Element.prototype.clientWidth, which reports 0.
+        Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+          configurable: true,
+          get: () => 320,
+        });
+      });
+
+      afterEach(() => {
+        delete HTMLElement.prototype.clientWidth;
+      });
+
+      it("makes room for the title by shrinking the other controls", async () => {
+        render(<PdfViewer url="/notice.pdf" title="Exam schedule" />);
+        await screen.findByText("Exam schedule");
+
+        expect(document.querySelector(".ptk-toolbar")).toHaveClass("ptk-toolbar-compact");
+        expect(screen.getByLabelText("Download")).toHaveAttribute("href", "/notice.pdf");
+        expect(screen.queryByText("Download")).toBeNull();
+      });
+    });
   });
 
   it("says so when the PDF can't be opened", async () => {

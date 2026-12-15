@@ -133,6 +133,7 @@ export default function App() {
           <PdfViewer
             key={`${open.notice.id}-${open.page}`}
             url={open.notice.fileUrl}
+            title={open.notice.title}
             fileName={open.notice.title}
             initialPage={open.page}
           />

@@ -1,7 +1,9 @@
 import { vi } from "vitest";
 
 // Just enough of PDF.js's document and page objects for the components.
-export function fakePdf(sizes) {
+// `info` and `xmp` are what getMetadata() returns: the document info
+// dictionary and the XMP metadata, e.g. { "dc:title": "..." }.
+export function fakePdf(sizes, { info = {}, xmp = null } = {}) {
   const pages = sizes.map(({ width, height, text = "" }) => ({
     getViewport: ({ scale }) => ({ width: width * scale, height: height * scale }),
     render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
@@ -11,6 +13,10 @@ export function fakePdf(sizes) {
     numPages: pages.length,
     pages,
     getPage: vi.fn(async (number) => pages[number - 1]),
+    getMetadata: vi.fn(async () => ({
+      info,
+      metadata: xmp ? { get: (name) => xmp[name] ?? null } : null,
+    })),
   };
 }
 

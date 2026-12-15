@@ -76,6 +76,36 @@
   flex: 1;
 }
 
+/* Takes the spacer's place. Long titles, including ones without spaces, are
+   cut off with "…" instead of pushing the buttons out. */
+.ptk-title {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.ptk-toolbar-compact {
+  gap: 2px;
+  padding: 6px 4px;
+}
+
+.ptk-toolbar-compact .ptk-page-number {
+  min-width: 0;
+  padding: 0 4px;
+}
+
+.ptk-toolbar-compact .ptk-zoom {
+  display: none;
+}
+
+.ptk-toolbar-compact .ptk-download {
+  margin-left: 2px;
+}
+
 .ptk-scroll {
   position: relative;
   flex: 1;

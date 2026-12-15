@@ -77,8 +77,10 @@ setWorkerSrc(workerSrc);
 
 | Component | Props |
 | --- | --- |
-| `PdfViewer` | `url` (required), `fileName` (suggested download name), `initialPage` (default 1), `onPageChange(page)`, `className`, `style` |
+| `PdfViewer` | `url` (required), `title`, `fileName` (suggested download name), `initialPage` (default 1), `onPageChange(page)`, `className`, `style` |
 | `PdfThumbnail` | `url` (required), `page` (default 1), `width` in pixels (default 120), `className` |
+
+`title` shows the notice's title in the toolbar, and names the viewer for screen readers. Pass `title={true}` to use the title stored in the PDF instead; if it has none, nothing is shown. Long titles are cut off with "…", with the full title on hover.
 
 `fileName` sets the downloaded file's name (ending in `.pdf`). Browsers ignore this for files served from another domain. `PdfThumbnail` only downloads the PDF when it scrolls near the screen.
 
