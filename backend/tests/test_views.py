@@ -1,5 +1,9 @@
+from datetime import datetime, timezone
+
 import pytest
 from django.urls import reverse
+
+from pdf_toolkit.models import Document
 
 
 @pytest.fixture
@@ -143,3 +147,38 @@ def test_document_list_page_that_does_not_exist(client, five_documents, page):
 
 def test_document_list_page_that_is_not_a_number(client, five_documents):
     assert get_page(client, "abc").status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("uploaded_at", "found"),
+    [
+        (datetime(2026, 11, 30, 18, 29, tzinfo=timezone.utc), False),
+        (datetime(2026, 11, 30, 18, 31, tzinfo=timezone.utc), True),
+        (datetime(2026, 12, 31, 18, 29, tzinfo=timezone.utc), True),
+        (datetime(2026, 12, 31, 18, 31, tzinfo=timezone.utc), False),
+    ],
+)
+def test_search_date_range(client, fee, uploaded_at, found):
+    Document.objects.filter(pk=fee.pk).update(uploaded_at=uploaded_at)
+    params = {"q": "late fine", "from": "2026-12-01", "to": "2026-12-31"}
+
+    response = client.get(reverse("pdf_toolkit:search"), params)
+
+    assert response.status_code == 200
+    assert bool(response.json()["results"]) is found
+
+
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [
+        ({"from": "yesterday"}, "'from' must be a date like 2026-12-01."),
+        ({"from": "20261201"}, "'from' must be a date like 2026-12-01."),
+        ({"to": "2026-02-30"}, "'to' must be a date like 2026-12-01."),
+        ({"from": "2026-12-02", "to": "2026-12-01"}, "'from' must not be later than 'to'."),
+    ],
+)
+def test_search_bad_dates(client, db, params, message):
+    response = client.get(reverse("pdf_toolkit:search"), {"q": "exam", **params})
+
+    assert response.status_code == 400
+    assert response.json() == {"error": message}

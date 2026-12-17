@@ -4,7 +4,7 @@ from django.core.files import File
 from django.core.management.base import BaseCommand, CommandError
 
 from pdf_toolkit.extraction import index_document, read_title
-from pdf_toolkit.models import Document
+from pdf_toolkit.models import Document, Page
 
 
 class Command(BaseCommand):
@@ -62,13 +62,21 @@ class Command(BaseCommand):
                     self.style.WARNING(f"{path.name}: added, but no text found. Is it a scan?")
                 )
             else:
-                pages = "page" if document.page_count == 1 else "pages"
-                ocr_pages = getattr(document, "_ocr_pages", 0)
-                if ocr_pages:
-                    ocr_unit = "page" if ocr_pages == 1 else "pages"
-                    self.stdout.write(
-                        f"{path.name}: added ({document.page_count} {pages}, "
-                        f"OCR used on {ocr_pages} {ocr_unit})"
-                    )
-                else:
-                    self.stdout.write(f"{path.name}: added ({document.page_count} {pages})")
+                self.stdout.write(f"{path.name}: added ({self.describe(document)})")
+                for page in document.pages.filter(source=Page.Source.MISSING):
+                    self.stdout.write(self.style.WARNING(f"  page {page.number}: {page.error}"))
+
+    def describe(self, document):
+        """E.g. "3 pages, OCR used on 1 page, no text on 1 page"."""
+        parts = [_count(document.page_count, "page")]
+        ocr = document.pages.filter(source=Page.Source.OCR).count()
+        if ocr:
+            parts.append(f"OCR used on {_count(ocr, 'page')}")
+        missing = document.pages.filter(source=Page.Source.MISSING).count()
+        if missing:
+            parts.append(f"no text on {_count(missing, 'page')}")
+        return ", ".join(parts)
+
+
+def _count(n, noun):
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"

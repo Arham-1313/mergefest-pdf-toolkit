@@ -28,6 +28,9 @@ class Document(models.Model):
     # When text extraction last ran, and why it failed if it did.
     indexed_at = models.DateTimeField(null=True, blank=True)
     index_error = models.TextField(blank=True)
+    # SHA-256 of the file the pages were extracted from, so a re-index can
+    # tell an unchanged file from a replaced one. Blank if never read.
+    file_sha256 = models.CharField("SHA-256 of the indexed file", max_length=64, blank=True)
 
     class Meta:
         ordering = ["-uploaded_at", "-id"]
@@ -76,30 +79,38 @@ class IndexedFile(models.Model):
 
 
 class Page(models.Model):
+    class Source(models.TextChoices):
+        PDF = "pdf", "From the PDF"
+        OCR = "ocr", "From OCR"
+        MISSING = "missing", "Missing"
+
     # A page belongs to a Document, or to an IndexedFile: exactly one of them.
     document = models.ForeignKey(
         Document, on_delete=models.CASCADE, related_name="pages", null=True, blank=True
     )
-    source = models.ForeignKey(
+    indexed_file = models.ForeignKey(
         IndexedFile, on_delete=models.CASCADE, related_name="pages", null=True, blank=True
     )
     number = models.PositiveIntegerField()
     text = models.TextField(blank=True)
+    # How the text was found, and why it couldn't be if it's missing.
+    source = models.CharField(max_length=10, choices=Source.choices, default=Source.PDF)
+    error = models.TextField(blank=True)
 
     class Meta:
         ordering = ["document", "number"]
         constraints = [
             models.UniqueConstraint(fields=["document", "number"], name="pdf_toolkit_unique_page"),
             models.UniqueConstraint(
-                fields=["source", "number"], name="pdf_toolkit_unique_source_page"
+                fields=["indexed_file", "number"], name="pdf_toolkit_unique_indexed_page"
             ),
             check_constraint(
-                Q(document__isnull=False, source__isnull=True)
-                | Q(document__isnull=True, source__isnull=False),
+                Q(document__isnull=False, indexed_file__isnull=True)
+                | Q(document__isnull=True, indexed_file__isnull=False),
                 name="pdf_toolkit_page_has_one_owner",
             ),
         ]
 
     def __str__(self):
-        owner = self.document if self.document_id else self.source
+        owner = self.document if self.document_id else self.indexed_file
         return f"{owner}, page {self.number}"

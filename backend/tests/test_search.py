@@ -1,3 +1,5 @@
+from datetime import date, datetime, timezone
+
 import pytest
 
 from pdf_toolkit.models import Document, Page
@@ -119,3 +121,46 @@ def test_snippet_matches_other_capitalisation():
 
     assert "Late Fine applies after" in snippet
     assert snippet.startswith("…") and snippet.endswith("…")
+
+
+# Midnight in India is 18:30 UTC the day before.
+BOUNDARIES = {
+    "before start": datetime(2026, 11, 30, 18, 29, tzinfo=timezone.utc),
+    "after start": datetime(2026, 11, 30, 18, 31, tzinfo=timezone.utc),
+    "before end": datetime(2026, 12, 31, 18, 29, tzinfo=timezone.utc),
+    "after end": datetime(2026, 12, 31, 18, 31, tzinfo=timezone.utc),
+}
+
+
+def add_notice(title, uploaded_at):
+    document = Document.objects.create(title=title, file="notice.pdf")
+    Document.objects.filter(pk=document.pk).update(uploaded_at=uploaded_at)
+    Page.objects.create(document=document, number=1, text="exam notice")
+
+
+@pytest.mark.parametrize(
+    ("date_from", "date_to", "expected"),
+    [
+        (date(2026, 12, 1), date(2026, 12, 31), ["before end", "after start"]),
+        (date(2026, 12, 1), None, ["after end", "before end", "after start"]),
+        (None, date(2026, 12, 31), ["before end", "after start", "before start"]),
+        (date.min, date.max, ["after end", "before end", "after start", "before start"]),
+    ],
+)
+def test_date_range_uses_indian_days(db, date_from, date_to, expected):
+    for title, uploaded_at in BOUNDARIES.items():
+        add_notice(title, uploaded_at)
+
+    hits = search_pages("exam", date_from=date_from, date_to=date_to)
+
+    assert [hit.document.title for hit in hits] == expected
+
+
+def test_limit_applies_after_date_filter(db):
+    add_notice("old", datetime(2025, 1, 1, tzinfo=timezone.utc))
+    for number in range(3):
+        add_notice(f"new {number}", datetime(2026, 1, 1, tzinfo=timezone.utc))
+
+    hits = search_pages("exam", limit=2, date_to=date(2025, 12, 31))
+
+    assert [hit.document.title for hit in hits] == ["old"]

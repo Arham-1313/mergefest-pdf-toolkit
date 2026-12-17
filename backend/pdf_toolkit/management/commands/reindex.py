@@ -1,8 +1,8 @@
 from django.core.management.base import BaseCommand, CommandError
 
 from pdf_toolkit import registry
-from pdf_toolkit.extraction import index_document, index_object
-from pdf_toolkit.models import Document, IndexedFile
+from pdf_toolkit.extraction import KEPT_OCR_NOTE, index_document, index_object
+from pdf_toolkit.models import Document, IndexedFile, Page
 
 
 class Command(BaseCommand):
@@ -29,15 +29,24 @@ class Command(BaseCommand):
         if ids:
             documents = documents.filter(pk__in=ids)
 
-        done = failed = 0
+        done = failed = kept = 0
         for document in documents.iterator():
             if index_document(document):
                 done += 1
+                kept += document.pages.filter(
+                    source=Page.Source.OCR, error__startswith=KEPT_OCR_NOTE
+                ).count()
             else:
                 failed += 1
                 self.stderr.write(f"{document.pk} {document.title}: {document.index_error}")
 
         self.stdout.write(f"Re-indexed {done} document(s), {failed} failed.")
+        if kept:
+            self.stdout.write(
+                self.style.WARNING(
+                    f"OCR isn't available, so {kept} page(s) kept the text OCR found earlier."
+                )
+            )
 
     def reindex_model(self, label, ids):
         registration = registry.get_by_label(label)

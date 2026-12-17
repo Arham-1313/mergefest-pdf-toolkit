@@ -286,6 +286,7 @@ describe("PdfViewer", () => {
   });
 
   it("says so when the PDF can't be opened", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     loadDocument.mockImplementation(() => loadingTask(new Error("Invalid PDF structure.")));
 
     render(<PdfViewer url="/broken.pdf" />);
@@ -294,6 +295,27 @@ describe("PdfViewer", () => {
       "Couldn't open this PDF. Invalid PDF structure.",
     );
     expect(screen.getByLabelText("Next page")).toBeDisabled();
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("explains what to do when the PDF.js worker isn't configured", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const workerError = new Error('No "GlobalWorkerOptions.workerSrc" specified.');
+    loadDocument.mockImplementation(() => {
+      throw workerError;
+    });
+
+    render(<PdfViewer url="/notice.pdf" />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "PDF.js worker is not configured. Call setWorkerSrc() before rendering (see the README).",
+    );
+    expect(consoleError).toHaveBeenCalledWith(
+      "PDF.js worker is not configured. Call setWorkerSrc() before rendering (see the README).",
+      workerError,
+    );
+    consoleError.mockRestore();
   });
 
   it("starts again when the URL changes", async () => {

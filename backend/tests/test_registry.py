@@ -1,6 +1,6 @@
 """Apps registering their own models' PDFs: the whole flow, with tests/testapp."""
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from unittest import mock
 
 import pytest
@@ -69,7 +69,7 @@ def test_saving_a_notice_indexes_its_pdf_where_it_is(saved):
 @pytest.mark.django_db
 def test_saving_again_with_the_same_file_doesnt_read_it_again(saved):
     exam = notice(saved)
-    with mock.patch("pdf_toolkit.extraction._extract_pages") as extract:
+    with mock.patch("pdf_toolkit.extraction._extract") as extract:
         exam.subject = "Exam schedule (revised)"
         saved(exam)
     extract.assert_not_called()
@@ -173,6 +173,21 @@ def test_visible_to_decides_who_finds_what(saved, client):
     staff = get_user_model().objects.create_user("warden", is_staff=True)
     client.force_login(staff)
     assert [r["object"]["id"] for r in search(client, "Forenoon")] == [private.pk]
+
+
+@pytest.mark.django_db
+def test_date_filter_uses_the_date_the_object_is_sorted_by(saved):
+    # The notice's own date decides, not when its row was saved, so the
+    # filters keep and drop it the same way the results are ordered.
+    old = notice(saved, subject="Old", published_at=datetime(2020, 1, 1, tzinfo=timezone.utc))
+    new = notice(saved, subject="New", published_at=datetime(2026, 6, 1, tzinfo=timezone.utc))
+
+    assert [hit.obj.pk for hit in search_pages("Forenoon", date_from=date(2026, 1, 1))] == [new.pk]
+    assert [hit.obj.pk for hit in search_pages("Forenoon", date_to=date(2021, 1, 1))] == [old.pk]
+    assert {hit.obj.pk for hit in search_pages("Forenoon", date_from=date(2019, 1, 1))} == {
+        old.pk,
+        new.pk,
+    }
 
 
 @pytest.mark.django_db

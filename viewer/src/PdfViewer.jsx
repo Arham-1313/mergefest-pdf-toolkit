@@ -16,7 +16,7 @@ import {
 } from "./layout.js";
 import PdfPage from "./PdfPage.jsx";
 import Toolbar from "./Toolbar.jsx";
-import useDocument from "./useDocument.js";
+import useDocument, { isMissingWorkerError, MISSING_WORKER_MESSAGE } from "./useDocument.js";
 import useDocumentTitle from "./useDocumentTitle.js";
 import useElementSize from "./useElementSize.js";
 import usePageSizes from "./usePageSizes.js";
@@ -185,7 +185,9 @@ function Viewer({
   if (error) {
     content = (
       <div className="ptk-message" role="alert">
-        Couldn&apos;t open this PDF. {error.message}
+        {isMissingWorkerError(error)
+          ? MISSING_WORKER_MESSAGE
+          : `Couldn't open this PDF. ${error.message}`}
       </div>
     );
   } else if (layout.length === 0) {

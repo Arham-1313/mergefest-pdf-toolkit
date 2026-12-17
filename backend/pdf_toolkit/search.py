@@ -1,5 +1,7 @@
 import re
 from dataclasses import dataclass
+from datetime import date, datetime, time
+from zoneinfo import ZoneInfo
 
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Model, Q, TextField, Value
@@ -10,6 +12,8 @@ from .models import Document, IndexedFile, Page
 
 MIN_QUERY_LENGTH = 2
 SNIPPET_RADIUS = 80
+# Dates in a search are days in Roorkee, whatever TIME_ZONE the host app uses.
+IST = ZoneInfo("Asia/Kolkata")
 
 # Page.text keeps the PDF's line breaks. A line can end in a hyphen that is
 # either a real one ("make-" + "up") or only marks a split word ("examina-" +
@@ -29,7 +33,7 @@ class Hit:
     obj: Model | None = None
 
 
-def search_pages(query, limit=20, user=None):
+def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
     """Find pages whose text contains the query, newest first.
 
     Searches Documents and the PDFs of registered models (see registry.py)
@@ -37,6 +41,9 @@ def search_pages(query, limit=20, user=None):
     date its registration gives. Line breaks count as spaces, and a word split
     across two lines with a hyphen matches with or without that hyphen.
 
+    `date_from` and `date_to` keep pages whose sort date falls on those days
+    (Indian time), both included. That is the same date the results are sorted
+    by, so a registered object is filtered by its own date, not the upload's.
     `user` is who's searching, for registrations with visible_to.
     """
     query = " ".join(query.split())
@@ -44,17 +51,28 @@ def search_pages(query, limit=20, user=None):
         return []
 
     pages = (
-        Page.objects.annotate(
+        Page.objects.all()
+        .annotate(
             kept=_joined("text", KEEP_HYPHEN),
             dropped=_joined("text", DROP_HYPHEN),
-            sort_date=Coalesce("document__uploaded_at", "source__date"),
+            sort_date=Coalesce("document__uploaded_at", "indexed_file__date"),
         )
         .filter(Q(kept__icontains=query) | Q(dropped__icontains=query))
         .filter(_visible_to(user))
-        .select_related("document", "source__content_type")
-        .order_by("-sort_date", "-document_id", "-source_id", "number")[:limit]
     )
-    pages = list(pages)
+    # Nothing is uploaded before date.min, and it can't be converted to UTC.
+    if date_from and date_from > date.min:
+        start = datetime.combine(date_from, time.min, tzinfo=IST)
+        pages = pages.filter(sort_date__gte=start)
+    if date_to:
+        end = datetime.combine(date_to, time.max, tzinfo=IST)
+        pages = pages.filter(sort_date__lte=end)
+
+    pages = list(
+        pages.select_related("document", "indexed_file__content_type").order_by(
+            "-sort_date", "-document_id", "-indexed_file_id", "number"
+        )[:limit]
+    )
     objects = _objects_for(pages)
 
     hits = []
@@ -63,10 +81,11 @@ def search_pages(query, limit=20, user=None):
         if page.document_id:
             hits.append(Hit(page.document, page.number, snippet))
             continue
-        obj = objects.get((page.source.content_type_id, page.source.object_id))
+        indexed = page.indexed_file
+        obj = objects.get((indexed.content_type_id, indexed.object_id))
         # Gone without a signal (a bulk delete, say): nothing to point to.
         if obj is not None:
-            hits.append(Hit(None, page.number, snippet, source=page.source, obj=obj))
+            hits.append(Hit(None, page.number, snippet, source=indexed, obj=obj))
     return hits
 
 
@@ -79,10 +98,10 @@ def _visible_to(user):
     allowed = Q(document__isnull=False)
     for registration in registry.registrations():
         content_type = ContentType.objects.get_for_model(registration.model)
-        condition = Q(source__content_type=content_type)
+        condition = Q(indexed_file__content_type=content_type)
         if registration.visible_to:
             visible = registration.visible_to(user, registration.model._default_manager.all())
-            condition &= Q(source__object_id__in=visible.values("pk"))
+            condition &= Q(indexed_file__object_id__in=visible.values("pk"))
         allowed |= condition
     return allowed
 
@@ -91,9 +110,9 @@ def _objects_for(pages):
     """The registered objects the pages belong to, keyed by (content type id, id)."""
     wanted = {}
     for page in pages:
-        if page.source_id:
-            source = page.source
-            wanted.setdefault(source.content_type, set()).add(source.object_id)
+        if page.indexed_file_id:
+            indexed = page.indexed_file
+            wanted.setdefault(indexed.content_type, set()).add(indexed.object_id)
     objects = {}
     for content_type, ids in wanted.items():
         model = content_type.model_class()
