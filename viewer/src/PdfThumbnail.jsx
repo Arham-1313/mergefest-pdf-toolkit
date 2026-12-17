@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import PdfPage from "./PdfPage.jsx";
-import useDocument from "./useDocument.js";
+import useDocument, { isMissingWorkerError, MISSING_WORKER_MESSAGE } from "./useDocument.js";
 import useInView from "./useInView.js";
 
 // A small picture of one page, e.g. for a list of notices. The PDF is only
@@ -83,8 +83,12 @@ export default function PdfThumbnail({ url, page = 1, width = 120, className }) 
       )}
       {!drawn && !failed && <span className="ptk-thumbnail-placeholder" aria-hidden="true" />}
       {failed && (
-        <span className="ptk-thumbnail-error" aria-hidden="true">
-          PDF
+        <span
+          className="ptk-thumbnail-error"
+          aria-hidden="true"
+          title={isMissingWorkerError(error) ? MISSING_WORKER_MESSAGE : undefined}
+        >
+          {isMissingWorkerError(error) ? "No worker" : "PDF"}
         </span>
       )}
     </div>

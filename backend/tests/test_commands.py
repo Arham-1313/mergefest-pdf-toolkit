@@ -1,10 +1,13 @@
 import sys
 
 import pytest
+from django.core.files.base import ContentFile
 from django.core.management import CommandError, call_command
 
+from pdf_toolkit.extraction import index_document
 from pdf_toolkit.models import Document
 
+from . import pdfs
 from .conftest import SAMPLES
 
 
@@ -29,7 +32,10 @@ def test_add_pdfs_without_ocr(db, capsys, monkeypatch):
 def test_add_pdfs_reports_ocr_usage(db, capsys, monkeypatch):
     monkeypatch.setattr(
         "pdf_toolkit.extraction._ocr_pages",
-        lambda _fileobj, indices: dict.fromkeys(indices, "Swimming pool winter timings"),
+        lambda _pdf, indices, only_if_scanned=(): (
+            {i: "Swimming pool winter timings" for i in indices if i not in only_if_scanned},
+            {},
+        ),
     )
     call_command(
         "add_pdfs",
@@ -41,6 +47,18 @@ def test_add_pdfs_reports_ocr_usage(db, capsys, monkeypatch):
     assert "internship-registration-2027.pdf: added (1 page)\n" in out
     assert "sports-winter-timings-scan.pdf: added (1 page, OCR used on 1 page)" in out
     assert "no text found" not in out
+
+
+def test_add_pdfs_reports_pages_without_text(db, capsys, monkeypatch, tmp_path):
+    monkeypatch.setitem(sys.modules, "pytesseract", None)
+    path = tmp_path / "one-broken-page.pdf"
+    path.write_bytes(pdfs.one_broken_page())
+
+    call_command("add_pdfs", str(path))
+
+    out = capsys.readouterr().out
+    assert "one-broken-page.pdf: added (3 pages, no text on 1 page)" in out
+    assert "  page 2: Couldn't read the page (Unsupported filter /NoSuchDecode); " in out
 
 
 def test_add_pdfs_rejects_other_files(db):
@@ -66,6 +84,85 @@ def test_reindex_only_some(add_sample, capsys):
     call_command("reindex", str(first.pk))
 
     assert "Re-indexed 1 document(s)" in capsys.readouterr().out
+
+
+def _ocr_finds(text):
+    """A stand-in for _ocr_pages: OCR finds `text` on every page it's asked for."""
+    return lambda _pdf, indices, only_if_scanned=(): (dict.fromkeys(indices, text), {})
+
+
+@pytest.fixture
+def ocr_read_scan(add_sample, monkeypatch):
+    """The scanned sample, read with OCR."""
+    with monkeypatch.context() as m:
+        m.setattr("pdf_toolkit.extraction._ocr_pages", _ocr_finds("Swimming pool timings"))
+        document = add_sample("sports-winter-timings-scan.pdf")
+    assert document.pages.get().source == "ocr"
+    return document
+
+
+def test_reindex_without_ocr_keeps_text_ocr_found(ocr_read_scan, capsys, monkeypatch):
+    monkeypatch.setitem(sys.modules, "pytesseract", None)
+
+    call_command("reindex")
+
+    page = ocr_read_scan.pages.get()
+    assert (page.text, page.source) == ("Swimming pool timings", "ocr")
+    assert page.error == (
+        "Kept the text OCR found earlier; "
+        "OCR isn't available now (the OCR packages aren't installed)"
+    )
+    out = capsys.readouterr().out
+    assert "Re-indexed 1 document(s), 0 failed." in out
+    assert "OCR isn't available, so 1 page(s) kept the text OCR found earlier." in out
+
+
+def test_reindex_without_ocr_keeps_ocr_text_from_before_the_migration(ocr_read_scan, monkeypatch):
+    # The migration marks every page with text as from the PDF.
+    ocr_read_scan.pages.update(source="pdf")
+    monkeypatch.setitem(sys.modules, "pytesseract", None)
+
+    call_command("reindex")
+
+    page = ocr_read_scan.pages.get()
+    assert (page.text, page.source) == ("Swimming pool timings", "ocr")
+
+
+def test_replaced_file_never_keeps_the_old_text(ocr_read_scan, monkeypatch):
+    monkeypatch.setitem(sys.modules, "pytesseract", None)
+    other_scan = pdfs.build_pdf([pdfs.ScanPage(["A different notice"])])
+    ocr_read_scan.file.save("replaced.pdf", ContentFile(other_scan), save=True)
+
+    call_command("reindex")
+
+    page = ocr_read_scan.pages.get()
+    assert (page.text, page.source) == ("", "missing")
+
+
+def test_reindex_with_ocr_replaces_the_old_text(ocr_read_scan, monkeypatch):
+    # OCR runs and finds nothing this time: that's a real answer, not a
+    # missing install, so the old text goes.
+    monkeypatch.setattr("pdf_toolkit.extraction._ocr_pages", _ocr_finds(""))
+
+    call_command("reindex")
+
+    page = ocr_read_scan.pages.get()
+    assert (page.text, page.source) == ("", "missing")
+
+
+def test_reindex_without_ocr_keeps_merged_text_of_a_stamped_scan(db, monkeypatch):
+    document = Document(title="Stamped")
+    document.file.save("stamped.pdf", ContentFile(pdfs.stamped_scan()), save=True)
+    with monkeypatch.context() as m:
+        m.setattr("pdf_toolkit.extraction._ocr_pages", _ocr_finds("Common room booking"))
+        index_document(document)
+    merged = document.pages.get().text
+    assert merged.startswith("Common room booking\nDigitally signed by")
+
+    monkeypatch.setitem(sys.modules, "pytesseract", None)
+    call_command("reindex")
+
+    assert document.pages.get().text == merged
 
 
 def copy_sample(name, folder):

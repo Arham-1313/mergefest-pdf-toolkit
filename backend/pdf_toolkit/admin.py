@@ -1,5 +1,5 @@
 from django.contrib import admin, messages
-from django.db.models import Exists, OuterRef
+from django.db.models import Count, Exists, OuterRef, Q
 
 from .extraction import index_document
 from .models import Document, Page
@@ -33,10 +33,30 @@ class NoTextFilter(admin.SimpleListFilter):
         return queryset
 
 
+class SomePagesMissingFilter(admin.SimpleListFilter):
+    title = "Pages without text"
+    parameter_name = "pages_missing"
+
+    def lookups(self, request, model_admin):
+        return [("some", "Only some pages")]
+
+    def queryset(self, request, queryset):
+        if self.value() == "some":
+            # Documents with no text at all are in "No text found", and
+            # documents that couldn't be read in "Failed".
+            pages = Page.objects.filter(document=OuterRef("pk"))
+            return queryset.filter(
+                Exists(pages.filter(source=Page.Source.MISSING)),
+                Exists(pages.exclude(text="")),
+                index_error="",
+            )
+        return queryset
+
+
 class PageInline(admin.TabularInline):
     model = Page
-    fields = ["number", "text"]
-    readonly_fields = ["number", "text"]
+    fields = ["number", "source", "error", "text"]
+    readonly_fields = ["number", "source", "error", "text"]
     extra = 0
     can_delete = False
 
@@ -46,12 +66,20 @@ class PageInline(admin.TabularInline):
 
 @admin.register(Document)
 class DocumentAdmin(admin.ModelAdmin):
-    list_display = ["title", "page_count", "uploaded_at", "has_text"]
-    list_filter = [ExtractionFailedFilter, NoTextFilter]
+    list_display = ["title", "page_count", "pages_missing", "uploaded_at", "has_text"]
+    list_filter = [ExtractionFailedFilter, NoTextFilter, SomePagesMissingFilter]
     search_fields = ["title"]
-    readonly_fields = ["page_count", "uploaded_at", "indexed_at", "index_error"]
+    readonly_fields = ["page_count", "uploaded_at", "indexed_at", "index_error", "file_sha256"]
     inlines = [PageInline]
     actions = ["reindex"]
+
+    def get_queryset(self, request):
+        missing = Count("pages", filter=Q(pages__source=Page.Source.MISSING))
+        return super().get_queryset(request).annotate(missing_count=missing)
+
+    @admin.display(description="Pages without text", ordering="missing_count")
+    def pages_missing(self, obj):
+        return obj.missing_count or "-"
 
     @admin.display(boolean=True, description="Text found")
     def has_text(self, obj):
@@ -64,6 +92,15 @@ class DocumentAdmin(admin.ModelAdmin):
                 self.message_user(
                     request,
                     f"Saved, but the text couldn't be read: {obj.index_error}",
+                    messages.WARNING,
+                )
+                return
+            missing = obj.pages.filter(source=Page.Source.MISSING).count()
+            if missing:
+                self.message_user(
+                    request,
+                    f"Saved, but {missing} of {obj.page_count} page(s) have no text. "
+                    "The pages below say why.",
                     messages.WARNING,
                 )
 

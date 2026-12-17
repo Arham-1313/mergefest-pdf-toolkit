@@ -1,3 +1,5 @@
+import re
+from datetime import date
 from functools import wraps
 
 from django.conf import settings
@@ -83,11 +85,32 @@ def document_file(request, pk):
     return FileResponse(f, content_type="application/pdf", filename=filename)
 
 
+def parse_date(request, name):
+    """The date in the `name` parameter, or None if it's missing or empty."""
+    value = request.GET.get(name, "")
+    if not value:
+        return None
+    # fromisoformat alone also accepts forms like 20261201 on Python 3.11+.
+    if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            pass
+    raise ValueError(f"'{name}' must be a date like 2026-12-01.")
+
+
 @require_GET
 @login_required_if_set
 def search(request):
     query = request.GET.get("q", "")
-    hits = search_pages(query)
+    try:
+        date_from = parse_date(request, "from")
+        date_to = parse_date(request, "to")
+        if date_from and date_to and date_from > date_to:
+            raise ValueError("'from' must not be later than 'to'.")
+    except ValueError as error:
+        return JsonResponse({"error": str(error)}, status=400)
+    hits = search_pages(query, date_from=date_from, date_to=date_to)
     return JsonResponse(
         {
             "query": query,

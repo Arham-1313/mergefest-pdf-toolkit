@@ -26,10 +26,14 @@ export async function loadNotices() {
   return { notices, searchable: false };
 }
 
-export async function searchNotices(query) {
-  const response = await fetch(`/api/pdf/search/?q=${encodeURIComponent(query)}`);
+export async function searchNotices(query, { from = "", to = "" } = {}) {
+  const params = new URLSearchParams({ q: query });
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  const response = await fetch(`/api/pdf/search/?${params}`);
   if (!response.ok) {
-    throw new Error(`Search failed (${response.status})`);
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || `Search failed (${response.status})`);
   }
   return (await response.json()).results;
 }

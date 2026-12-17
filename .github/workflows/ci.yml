@@ -189,7 +189,7 @@ jobs:
     # The one check branch protection requires, so matrix or job renames never break it.
     name: CI passed
     if: always()
-    needs: [backend, viewer, compat, secrets, workflows]
+    needs: [backend, viewer, a11y, compat, secrets, workflows]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

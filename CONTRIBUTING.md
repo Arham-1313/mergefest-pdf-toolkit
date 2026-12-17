@@ -47,7 +47,7 @@ Open <http://127.0.0.1:8000/api/pdf/documents/> to check the API is working.
 
 #### Optional: OCR for scanned PDFs
 
-If you want `add_pdfs` and `reindex` to extract text from scanned PDFs that have no embedded text layer, install the optional Python OCR dependencies and the Tesseract binary:
+If you want `add_pdfs` and `reindex` to extract text from scanned PDFs, install the optional Python OCR dependencies and the Tesseract binary:
 
 ```sh
 # in backend/, with the venv active
@@ -62,6 +62,12 @@ Then install Tesseract OCR for your OS:
 - **Windows:** `winget install --id=UB-Mannheim.TesseractOCR -e` (or run the [UB-Mannheim Tesseract installer](https://github.com/UB-Mannheim/tesseract/wiki)), and make sure `C:\Program Files\Tesseract-OCR` is on your `PATH`.
 
 Open a new terminal and check `tesseract --version`. If you already added scanned PDFs before setting up OCR, run `python manage.py reindex` to extract their text. Without Tesseract installed, everything still works normally and scanned pages simply stay blank.
+
+OCR runs on a page with no text, on a page pypdf can't read, and on a page with a little text (under 200 characters, such as a "Digitally signed by" stamp or a page number) that pictures cover at least half of, i.e. a scan. A short notice with a logo keeps its text as it is. When OCR runs on a page that had some text, every line of that text is kept and none is stored twice.
+
+Running `reindex` on a machine without OCR keeps the text OCR found earlier, as long as the file hasn't been replaced.
+
+The PDFs the extraction tests use are made by `backend/tests/pdfs.py`. To try them yourself, `python tests/pdfs.py ../some-folder` writes a PDF with one broken page, a stamped scan, and the pages that show when OCR runs.
 
 Activate the venv again whenever you open a new terminal in `backend/`.
 Your prompt shows `(.venv)` when it's active.

@@ -1,4 +1,8 @@
+import difflib
+import hashlib
+import io
 import logging
+from dataclasses import dataclass
 
 from django.db import transaction
 from django.utils import timezone
@@ -10,31 +14,70 @@ logger = logging.getLogger(__name__)
 
 OCR_DPI = 200
 
+# When OCR runs on a page that already has some text in the PDF.
+#
+# A scan that a signing tool, a scanner or an office stamped afterwards has a
+# few lines of real text (a "Digitally signed by" stamp, a page number, a
+# header) on top of a picture of the notice. So OCR also runs on a page whose
+# text is shorter than SHORT_TEXT characters if pictures cover at least
+# SCANNED_COVERAGE of it. A short notice with a logo or a seal has pictures on
+# only a small part of the page and keeps its text as it is.
+#
+# When OCR does run on such a page, its text is merged with the PDF's (see
+# _merge), so no line of the PDF's text is ever lost.
+SHORT_TEXT = 200
+SCANNED_COVERAGE = 0.5
+# How alike an OCR line and a PDF line must be to count as the same line.
+SAME_LINE = 0.8
 
-def _ocr_pages(fileobj, page_indices):
-    """Render and OCR the requested 0-based pages, returning {index: text}.
 
-    Returns an empty dict when optional OCR packages or the Tesseract binary
-    are missing, so environments without OCR behave like embedded-text-only.
+@dataclass
+class PageText:
+    """The text of one page, how it was found, and why not if it wasn't."""
+
+    text: str
+    source: str  # a Page.Source value
+    error: str = ""
+
+
+@dataclass
+class Extraction:
+    pages: list
+    # Why OCR couldn't run at all (packages or Tesseract missing), if it was
+    # needed and couldn't. Blank when OCR ran or wasn't needed.
+    ocr_unavailable: str = ""
+
+
+class OcrUnavailable(Exception):
+    """OCR can't run on this machine: a package or Tesseract is missing."""
+
+
+def _ocr_pages(pdf_bytes, page_indices, only_if_scanned=()):
+    """Render and OCR the requested 0-based pages.
+
+    Pages in `only_if_scanned` are skipped unless they look like a scan, i.e.
+    pictures cover at least SCANNED_COVERAGE of them.
+
+    Returns (texts, errors): {index: text} for the pages OCR ran on and
+    {index: reason} for those it failed on; skipped pages are in neither.
+    Raises OcrUnavailable if the optional OCR packages or the Tesseract
+    binary are missing.
     """
     try:
         import pypdfium2 as pdfium
         import pytesseract
         from PIL import Image  # noqa: F401
-    except ImportError:
-        logger.debug("OCR dependencies not installed; skipping OCR.")
-        return {}
+    except ImportError as exc:
+        raise OcrUnavailable("the OCR packages aren't installed") from exc
 
-    fileobj.seek(0)
-    pdf_bytes = fileobj.read()
     scale = OCR_DPI / 72
-    results = {}
+    texts, errors = {}, {}
 
     try:
         pdf = pdfium.PdfDocument(pdf_bytes)
     except Exception as exc:
         logger.warning("Could not open PDF for OCR: %s", exc)
-        return {}
+        return texts, dict.fromkeys(page_indices, f"couldn't open the file: {exc}")
 
     try:
         for index in page_indices:
@@ -43,16 +86,18 @@ def _ocr_pages(fileobj, page_indices):
             image = None
             try:
                 page = pdf[index]
+                if index in only_if_scanned and _image_coverage(page) < SCANNED_COVERAGE:
+                    continue
                 bitmap = page.render(scale=scale)
                 image = bitmap.to_pil()
                 raw_text = pytesseract.image_to_string(image)
-                results[index] = clean_text(raw_text or "")
-            except pytesseract.TesseractNotFoundError:
+                texts[index] = clean_text(raw_text or "")
+            except pytesseract.TesseractNotFoundError as exc:
                 logger.warning("Tesseract binary not found; skipping OCR.")
-                return {}
+                raise OcrUnavailable("Tesseract isn't installed") from exc
             except Exception as exc:
                 logger.warning("OCR failed on page %s: %s", index + 1, exc)
-                results[index] = ""
+                errors[index] = str(exc) or exc.__class__.__name__
             finally:
                 if image is not None:
                     image.close()
@@ -63,39 +108,132 @@ def _ocr_pages(fileobj, page_indices):
     finally:
         pdf.close()
 
-    return results
+    return texts, errors
 
 
-def _extract_pages(fileobj):
-    reader = PdfReader(fileobj)
+def _image_coverage(page):
+    """The share of a pdfium page that pictures cover, from 0 to 1.
+
+    Overlapping pictures are counted twice, which only matters near the
+    threshold for pages that are mostly pictures anyway.
+    """
+    import pypdfium2.raw as pdfium_c
+
+    left, bottom, right, top = page.get_mediabox()
+    area = (right - left) * (top - bottom)
+    covered = 0.0
+    for obj in page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE]):
+        # pypdfium2 4 calls it get_pos.
+        get_bounds = getattr(obj, "get_bounds", None) or obj.get_pos
+        x0, y0, x1, y1 = get_bounds()
+        width = min(x1, right) - max(x0, left)
+        height = min(y1, top) - max(y0, bottom)
+        if width > 0 and height > 0:
+            covered += width * height
+    return min(covered / area, 1.0) if area > 0 else 0.0
+
+
+def _merge(ocr_text, pdf_text):
+    """Combine OCR's text of a page with the few lines its PDF text has.
+
+    OCR's lines come first, in page order. An OCR line that is the same as a
+    line of the PDF text, give or take OCR's misreadings, is replaced by the
+    PDF's line, which is exact. PDF lines OCR didn't find are added at the end.
+    So every line of the PDF text is kept, and none is stored twice.
+    """
+    unused = pdf_text.splitlines()
+    lines = []
+    for ocr_line in ocr_text.splitlines():
+        found = _normalise(ocr_line)
+        # PDF lines OCR read as part of a longer line are already there.
+        unused = [line for line in unused if _normalise(line) not in found]
+        best, best_ratio = None, SAME_LINE
+        for line in unused:
+            ratio = difflib.SequenceMatcher(None, found, _normalise(line)).ratio()
+            if ratio >= best_ratio:
+                best, best_ratio = line, ratio
+        if best is None:
+            lines.append(ocr_line)
+        else:
+            lines.append(best)
+            unused.remove(best)
+    return "\n".join(lines + unused)
+
+
+def _normalise(line):
+    return " ".join(line.casefold().split())
+
+
+def _extract(pdf_bytes):
+    """Read each page's text on its own, falling back to OCR page by page.
+
+    Raises only if the file can't be opened at all. A page pypdf can't read
+    doesn't affect the others: it goes to OCR like a page without text.
+    """
+    reader = PdfReader(io.BytesIO(pdf_bytes))
     if reader.is_encrypted:
         # A lot of notices are "protected" with an owner password but open
         # without one. This raises if a password really is needed.
         reader.decrypt("")
-    texts = [clean_text(page.extract_text() or "") for page in reader.pages]
 
-    blank_indices = [i for i, text in enumerate(texts) if not text]
-    if not blank_indices:
-        return texts, 0
+    pages = []
+    for index in range(len(reader.pages)):
+        try:
+            text = clean_text(reader.pages[index].extract_text() or "")
+        except Exception as exc:
+            logger.warning("Could not read the text of page %s: %s", index + 1, exc)
+            reason = str(exc) or exc.__class__.__name__
+            pages.append(PageText("", Page.Source.MISSING, f"Couldn't read the page ({reason})"))
+        else:
+            if text:
+                pages.append(PageText(text, Page.Source.PDF))
+            else:
+                pages.append(PageText("", Page.Source.MISSING, "No text in the PDF"))
 
-    ocr_texts = _ocr_pages(fileobj, blank_indices)
-    ocr_used = 0
-    for index, text in ocr_texts.items():
-        if text:
-            texts[index] = text
-            ocr_used += 1
-    return texts, ocr_used
+    result = Extraction(pages)
+    missing = [i for i, page in enumerate(pages) if page.source == Page.Source.MISSING]
+    short = [
+        i
+        for i, page in enumerate(pages)
+        if page.source == Page.Source.PDF and len(page.text) < SHORT_TEXT
+    ]
+    if not missing and not short:
+        return result
+
+    try:
+        texts, errors = _ocr_pages(pdf_bytes, sorted(missing + short), only_if_scanned=set(short))
+    except OcrUnavailable as exc:
+        result.ocr_unavailable = str(exc)
+        texts, errors = {}, {}
+
+    # A short page keeps its PDF text unless OCR found more.
+    for index in short:
+        if texts.get(index):
+            pages[index] = PageText(_merge(texts[index], pages[index].text), Page.Source.OCR)
+
+    for index in missing:
+        if texts.get(index):
+            pages[index] = PageText(texts[index], Page.Source.OCR)
+            continue
+        if result.ocr_unavailable:
+            why = f"OCR isn't available ({result.ocr_unavailable})"
+        elif index in errors:
+            why = f"OCR failed ({errors[index]})"
+        else:
+            why = "OCR found no text either"
+        pages[index].error += f"; {why}"
+    return result
 
 
 def extract_pages(fileobj):
     """Return the text of each page of a PDF, in order.
 
-    Pages without a text layer (scans, photos of notices) fall back to OCR when
-    Tesseract and the optional OCR packages are available; otherwise they come
-    back as "".
+    Pages without a text layer (scans, photos of notices), scans with only a
+    stamp or a page number as text, and pages whose text can't be read fall
+    back to OCR when Tesseract and the optional OCR packages are
+    available; otherwise they come back as "".
     """
-    texts, _ = _extract_pages(fileobj)
-    return texts
+    return [page.text for page in _extract(fileobj.read()).pages]
 
 
 def clean_text(text):
@@ -113,32 +251,92 @@ def read_title(fileobj):
     return title or None
 
 
+# Starts the note on a page that kept the text OCR found earlier.
+KEPT_OCR_NOTE = "Kept the text OCR found earlier"
+
+
+def _keep_earlier_ocr(document, result):
+    """Keep the text OCR found earlier on pages it can't be found on now.
+
+    Only call this when OCR isn't available and the file is the one the old
+    pages came from. A page keeps its old text if that came from OCR, or if
+    the page has no text without OCR: then the old text can only have come
+    from OCR (pages read with OCR before the source was recorded are marked
+    as from the PDF).
+    """
+    old = {page.number: page for page in document.pages.all()}
+    note = f"{KEPT_OCR_NOTE}; OCR isn't available now ({result.ocr_unavailable})"
+    for number, page in enumerate(result.pages, start=1):
+        before = old.get(number)
+        if page.source == Page.Source.OCR or before is None or not before.text:
+            continue
+        if before.source == Page.Source.OCR or page.source == Page.Source.MISSING:
+            result.pages[number - 1] = PageText(before.text, Page.Source.OCR, note)
+
+
+def _record_failure(document, pdf_bytes, error):
+    """Save why the file couldn't be read, and drop pages from another file.
+
+    The old pages stay only if the checksum shows they came from this very
+    file. If the file was replaced, or couldn't be read at all, they go.
+    """
+    fields = ["index_error", "indexed_at"]
+    same_file = (
+        pdf_bytes is not None and document.file_sha256 == hashlib.sha256(pdf_bytes).hexdigest()
+    )
+    with transaction.atomic():
+        if not same_file:
+            document.pages.all().delete()
+            document.page_count = 0
+            document.file_sha256 = ""
+            fields += ["page_count", "file_sha256"]
+        document.index_error = error
+        document.indexed_at = timezone.now()
+        document.save(update_fields=fields)
+
+
 def index_document(document):
     """Extract the document's text page by page and store it for search.
 
-    Returns True if it worked. A broken PDF is logged and saved on the
-    document as index_error instead of raising, so one bad upload doesn't
-    stop the rest.
+    Returns True if the file could be opened. Each page records whether its
+    text came from the PDF or from OCR, or why it's missing. A file that can't
+    be opened at all is logged and saved on the document as index_error
+    instead of raising, so one bad upload doesn't stop the rest.
+
+    A replaced file never keeps the old file's text: if the new file can't be
+    opened, the old pages are removed, so search doesn't point at a file they
+    aren't in. They are only kept when the same file fails again, e.g. after
+    the extraction code changed. Re-indexing on a machine without OCR keeps
+    the text OCR found earlier, as long as the file is the same.
     """
+    pdf_bytes = None
     try:
         with document.file.open("rb") as f:
-            texts, ocr_pages = _extract_pages(f)
+            pdf_bytes = f.read()
+        result = _extract(pdf_bytes)
     except Exception as exc:
         logger.warning("Could not read %s (document %s): %s", document.file.name, document.pk, exc)
-        document.index_error = str(exc) or exc.__class__.__name__
-        document.indexed_at = timezone.now()
-        document.save(update_fields=["index_error", "indexed_at"])
+        _record_failure(document, pdf_bytes, str(exc) or exc.__class__.__name__)
         return False
 
+    sha256 = hashlib.sha256(pdf_bytes).hexdigest()
     with transaction.atomic():
+        if result.ocr_unavailable and document.file_sha256 == sha256:
+            _keep_earlier_ocr(document, result)
         document.pages.all().delete()
         Page.objects.bulk_create(
-            Page(document=document, number=number, text=text)
-            for number, text in enumerate(texts, start=1)
+            Page(
+                document=document,
+                number=number,
+                text=page.text,
+                source=page.source,
+                error=page.error,
+            )
+            for number, page in enumerate(result.pages, start=1)
         )
-        document.page_count = len(texts)
+        document.page_count = len(result.pages)
+        document.file_sha256 = sha256
         document.index_error = ""
         document.indexed_at = timezone.now()
-        document.save(update_fields=["page_count", "index_error", "indexed_at"])
-    document._ocr_pages = ocr_pages
+        document.save(update_fields=["page_count", "file_sha256", "index_error", "indexed_at"])
     return True

@@ -50,9 +50,9 @@ Run `python manage.py migrate`, then add PDFs in the Django admin or with `pytho
 | `GET documents/` | The newest documents, 50 per page. Add `?page=2` for older ones: `{"count", "next", "previous", "results": [...]}` |
 | `GET documents/<id>/` | One document |
 | `GET documents/<id>/file/` | The PDF itself |
-| `GET search/?q=fee` | Pages containing the words, newest documents first: `{"query", "results": [{"document", "page", "snippet"}]}` |
+| `GET search/?q=fee` | Pages containing the words, newest documents first: `{"query", "results": [{"document", "page", "snippet"}]}`. Optional `from` and `to` (`YYYY-MM-DD`, Indian time, both included) filter by upload date |
 
-Scanned notices have no text to extract, so search can't find them yet.
+Scanned notices are read with OCR if Tesseract and the optional `ocr` packages are installed (see CONTRIBUTING.md); otherwise their pages stay without text. Each page is read on its own, and the admin shows for each page whether its text came from the PDF or from OCR, or why it's missing. The "Pages without text" filter lists documents where only some pages have no text.
 
 ## Using the viewer
 

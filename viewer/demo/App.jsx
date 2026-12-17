@@ -22,6 +22,9 @@ export default function App() {
   const activeHash = useRef(null);
   const navigation = useRef(0);
   const [searchedQuery, setSearchedQuery] = useState("");
+  const [dates, setDates] = useState({ from: "", to: "" });
+  // Only the answer to the latest search is shown.
+  const latestSearch = useRef(0);
 
   useEffect(() => {
     loadNotices().then((loaded) => {
@@ -81,23 +84,41 @@ export default function App() {
     activeHash.current = hash;
   }
 
-  async function handleSearch(event) {
-    event.preventDefault();
+  async function runSearch(range) {
+    const id = ++latestSearch.current;
     if (!query.trim()) {
       setResults(null);
+      setSearchError(null);
       return;
     }
     try {
-      setResults(await searchNotices(query));
+      const found = await searchNotices(query, range);
+      if (id !== latestSearch.current) return;
+      setResults(found);
       setSearchedQuery(query);
       setSearchError(null);
     } catch (error) {
+      if (id !== latestSearch.current) return;
+      setResults(null);
       setSearchError(error.message);
     }
   }
 
+  function handleSearch(event) {
+    event.preventDefault();
+    runSearch(dates);
+  }
+
+  function changeDate(name, value) {
+    const range = { ...dates, [name]: value };
+    setDates(range);
+    runSearch(range);
+  }
+
   function clearSearch() {
+    latestSearch.current += 1;
     setQuery("");
+    setDates({ from: "", to: "" });
     setResults(null);
     setSearchError(null);
     setSearchedQuery("");
@@ -118,6 +139,18 @@ export default function App() {
               aria-label="Search inside notices"
             />
             <button type="submit">Search</button>
+            <div className="demo-dates">
+              {["from", "to"].map((name) => (
+                <label key={name}>
+                  {name === "from" ? "From" : "To"}
+                  <input
+                    type="date"
+                    value={dates[name]}
+                    onChange={(event) => changeDate(name, event.target.value)}
+                  />
+                </label>
+              ))}
+            </div>
           </form>
         ) : (
           notices && (
