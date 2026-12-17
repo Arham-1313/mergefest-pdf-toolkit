@@ -4,7 +4,7 @@ from django.db import transaction
 from django.utils import timezone
 from pypdf import PdfReader
 
-from .models import Page
+from .models import IndexedFile, Page
 
 logger = logging.getLogger(__name__)
 
@@ -142,3 +142,86 @@ def index_document(document):
         document.save(update_fields=["page_count", "index_error", "indexed_at"])
     document._ocr_pages = ocr_pages
     return True
+
+
+def index_object(obj, registration, *, force=False):
+    """Index the PDF in a registered object's file field, where it is.
+
+    Called after the object is saved (see registry.py), and by `manage.py
+    reindex --model`. It never raises: this runs inside the app's own save, and
+    a broken PDF mustn't stop a notice from being saved. A file that can't be
+    read is logged and kept on the IndexedFile as index_error instead. Returns
+    the IndexedFile, or None if there's no file to index or it went wrong.
+    """
+    try:
+        return _index_object(obj, registration, force)
+    except Exception:
+        logger.exception("Could not index %s %s", registration.label, obj.pk)
+        return None
+
+
+def _index_object(obj, registration, force):
+    from django.contrib.contenttypes.models import ContentType
+
+    content_type = ContentType.objects.get_for_model(registration.model)
+    fieldfile = getattr(obj, registration.file_field)
+    existing = IndexedFile.objects.filter(
+        content_type=content_type, object_id=obj.pk, field_name=registration.file_field
+    ).first()
+
+    if not fieldfile:
+        # The file was cleared: there's nothing to find any more.
+        if existing:
+            existing.delete()
+        return None
+
+    if registration.date:
+        date = registration.date(obj)
+    else:
+        date = existing.date if existing else timezone.now()
+
+    if existing and existing.file_name == fieldfile.name and not force:
+        # Same file as last time, e.g. only the title changed. Don't read it again.
+        if existing.date != date:
+            existing.date = date
+            existing.save(update_fields=["date"])
+        return existing
+
+    indexed = existing or IndexedFile(
+        content_type=content_type, object_id=obj.pk, field_name=registration.file_field
+    )
+    indexed.file_name = fieldfile.name
+    indexed.date = date
+    try:
+        with fieldfile.open("rb") as f:
+            texts, _ = _extract_pages(f)
+    except Exception as exc:
+        logger.warning(
+            "Could not read %s (%s %s): %s", fieldfile.name, registration.label, obj.pk, exc
+        )
+        texts = []
+        indexed.index_error = str(exc) or exc.__class__.__name__
+    else:
+        indexed.index_error = ""
+
+    with transaction.atomic():
+        indexed.page_count = len(texts)
+        indexed.indexed_at = timezone.now()
+        indexed.save()
+        indexed.pages.all().delete()
+        Page.objects.bulk_create(
+            Page(source=indexed, number=number, text=text)
+            for number, text in enumerate(texts, start=1)
+        )
+    return indexed
+
+
+def remove_index(obj):
+    """Forget the PDFs of an object that was deleted."""
+    from django.contrib.contenttypes.models import ContentType
+
+    try:
+        content_type = ContentType.objects.get_for_model(type(obj))
+        IndexedFile.objects.filter(content_type=content_type, object_id=obj.pk).delete()
+    except Exception:
+        logger.exception("Could not remove the index of %s %s", type(obj).__name__, obj.pk)

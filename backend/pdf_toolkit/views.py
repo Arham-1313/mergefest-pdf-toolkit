@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils.text import slugify
 from django.views.decorators.http import require_GET
 
+from . import registry
 from .models import Document
 from .search import search_pages
 
@@ -83,17 +84,35 @@ def document_file(request, pk):
     return FileResponse(f, content_type="application/pdf", filename=filename)
 
 
+def object_json(hit):
+    """A search hit on a registered app's object, pointing back to that object."""
+    registration = registry.registration_for(type(hit.obj))
+    obj = hit.obj
+    if registration.file_url:
+        file_url = registration.file_url(obj)
+    else:
+        # A plain /media/ link: fine for public files, but it isn't protected
+        # by visible_to, so apps with private files should pass file_url.
+        file_url = getattr(obj, registration.file_field).url
+    return {
+        "type": registration.label,
+        "id": obj.pk,
+        "title": str(registration.title(obj)),
+        "url": registration.url(obj) if registration.url else None,
+        "fileUrl": file_url,
+        "date": hit.source.date.isoformat(),
+    }
+
+
+def hit_json(hit):
+    if hit.document is not None:
+        return {"document": document_json(hit.document), "page": hit.page, "snippet": hit.snippet}
+    return {"object": object_json(hit), "page": hit.page, "snippet": hit.snippet}
+
+
 @require_GET
 @login_required_if_set
 def search(request):
     query = request.GET.get("q", "")
-    hits = search_pages(query)
-    return JsonResponse(
-        {
-            "query": query,
-            "results": [
-                {"document": document_json(hit.document), "page": hit.page, "snippet": hit.snippet}
-                for hit in hits
-            ],
-        }
-    )
+    hits = search_pages(query, user=request.user)
+    return JsonResponse({"query": query, "results": [hit_json(hit) for hit in hits]})

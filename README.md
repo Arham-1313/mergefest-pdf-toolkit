@@ -50,9 +50,63 @@ Run `python manage.py migrate`, then add PDFs in the Django admin or with `pytho
 | `GET documents/` | The newest documents, 50 per page. Add `?page=2` for older ones: `{"count", "next", "previous", "results": [...]}` |
 | `GET documents/<id>/` | One document |
 | `GET documents/<id>/file/` | The PDF itself |
-| `GET search/?q=fee` | Pages containing the words, newest documents first: `{"query", "results": [{"document", "page", "snippet"}]}` |
+| `GET search/?q=fee` | Pages containing the words, newest first: `{"query", "results": [{"document", "page", "snippet"}]}`. Results from registered models have `"object"` instead of `"document"` (see below) |
 
 Scanned notices have no text to extract, so search can't find them yet.
+
+### Searching PDFs your app already stores
+
+An app that keeps PDFs on its own models, like a notice with an attachment, can make them searchable where they are, without copying them into `Document`s. Register the model and its file field, usually in your `AppConfig.ready()`:
+
+```python
+# noticeboard/apps.py
+class NoticeboardConfig(AppConfig):
+    name = "noticeboard"
+
+    def ready(self):
+        from pdf_toolkit import registry
+        from .models import Notice
+
+        registry.register(
+            Notice,
+            file_field="attachment",
+            title=lambda notice: notice.subject,
+            url=lambda notice: notice.get_absolute_url(),
+            date=lambda notice: notice.published_at,
+            file_url=lambda notice: reverse("noticeboard:attachment", args=[notice.pk]),
+            visible_to=lambda user, notices: notices.filter(is_public=True),
+        )
+```
+
+| Option | What it does |
+| --- | --- |
+| `file_field` (required) | The `FileField` with the PDF |
+| `title(obj)` | The title search results show. Default: `str(obj)` |
+| `url(obj)` | Where a result links to in your app. Default: none |
+| `date(obj)` | What results are sorted by, newest first, together with documents' upload dates. Default: when the file was first indexed |
+| `file_url(obj)` | Where the PDF can be downloaded. Default: the file field's `.url`, a plain `/media/` link. That link isn't protected by `visible_to`, so if only some users may see a file, serve it through your own view and pass its URL here |
+| `visible_to(user, queryset)` | Returns the objects this user may find. It's applied in the database, before the result limit. Default: anyone who can use the API (and `PDF_TOOLKIT_LOGIN_REQUIRED` still applies) |
+
+The model's primary key must be an integer; `register()` refuses other models.
+
+The PDF is indexed after the object is saved with a new file, and its index is removed when the file is cleared or the object is deleted. Saving again with the same file doesn't read it again. A PDF that can't be read never makes your save fail: the error is logged and shown in the admin under "Indexed files". `queryset.update()` and `bulk_create()` don't send signals, so after those run `python manage.py reindex --model noticeboard.notice`. It also removes the index of objects that were deleted without signals.
+
+In search results, a registered object looks like this:
+
+```json
+{
+  "object": {
+    "type": "noticeboard.notice",
+    "id": 12,
+    "title": "Hostel fee for the spring semester",
+    "url": "/noticeboard/12/",
+    "fileUrl": "/noticeboard/12/attachment/",
+    "date": "2026-12-01T10:00:00+00:00"
+  },
+  "page": 2,
+  "snippet": "..."
+}
+```
 
 ## Using the viewer
 
