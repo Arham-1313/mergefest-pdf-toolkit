@@ -84,6 +84,18 @@ setWorkerSrc(workerSrc);
 
 `fileName` sets the downloaded file's name (ending in `.pdf`). Browsers ignore this for files served from another domain. `PdfThumbnail` only downloads the PDF when it scrolls near the screen.
 
+#### Screen readers and the keyboard
+
+`PdfViewer` can be read with a screen reader, from opening a notice to finding a row in its table:
+
+- When a notice opens, it says its title and how many pages it has. Previous and Next say "Page 4 of 12", and zoom says the new zoom level. Focus stays on the button you pressed, even on the last page or at the biggest zoom.
+- Each page is a group called "Page 2 of 12". Its text is read in order, with headings, lists and tables. Tagged PDFs say what these are themselves; for other PDFs they're worked out from where the text is on the page, and text that isn't clearly a table is left as text. Two-column notices are read one column at a time.
+- Text is loaded for the pages on screen and three more either side, so you can read on past the pages that are drawn. The page just past those has a "Go to page" button.
+- A scanned page with no text says "scanned image, no text to read".
+- The pages can be reached with Tab and scrolled with the arrow keys.
+
+`npm run test:a11y` in `viewer/` runs axe and the keyboard checks on the demo in Chromium (with Playwright). CI runs it too.
+
 ### Webpack 4 and React 16.8
 
 The library is built for React 16.8 (classic JSX runtime) and ES2019 with `pdfjs-dist` bundled in, so Babel does not need to process `node_modules`. In a webpack 4 app (like Omniport):

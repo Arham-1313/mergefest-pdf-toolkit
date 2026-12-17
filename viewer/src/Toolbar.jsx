@@ -28,6 +28,16 @@ function DownloadIcon() {
   );
 }
 
+// Buttons that can't be used right now get aria-disabled instead of disabled.
+// A disabled button drops focus, so a keyboard user pressing Next on the last
+// page, or Zoom in at 400%, would suddenly be nowhere.
+function guard(unavailable, action) {
+  return {
+    "aria-disabled": unavailable ? "true" : undefined,
+    onClick: unavailable ? undefined : action,
+  };
+}
+
 export default function Toolbar({
   title,
   compact = false,
@@ -48,23 +58,28 @@ export default function Toolbar({
   const downloadName = sanitizeFileName(fileName);
 
   return (
-    <div className={compact ? "ptk-toolbar ptk-toolbar-compact" : "ptk-toolbar"}>
+    <div
+      className={compact ? "ptk-toolbar ptk-toolbar-compact" : "ptk-toolbar"}
+      role="toolbar"
+      aria-label="PDF controls"
+    >
       <button
         type="button"
         className="ptk-button"
-        onClick={onPrevious}
-        disabled={!ready || page <= 1}
+        {...guard(!ready || page <= 1, onPrevious)}
         aria-label="Previous page"
         title="Previous page"
       >
         ‹
       </button>
-      <span className="ptk-page-number">{ready ? `${page} / ${pageCount}` : "–"}</span>
+      <span className="ptk-page-number">
+        <span aria-hidden="true">{ready ? `${page} / ${pageCount}` : "–"}</span>
+        {ready && <span className="ptk-visually-hidden">{`Page ${page} of ${pageCount}`}</span>}
+      </span>
       <button
         type="button"
         className="ptk-button"
-        onClick={onNext}
-        disabled={!ready || page >= pageCount}
+        {...guard(!ready || page >= pageCount, onNext)}
         aria-label="Next page"
         title="Next page"
       >
@@ -82,8 +97,7 @@ export default function Toolbar({
       <button
         type="button"
         className="ptk-button"
-        onClick={onZoomOut}
-        disabled={!ready || scale <= ZOOM_STEPS[0]}
+        {...guard(!ready || scale <= ZOOM_STEPS[0], onZoomOut)}
         aria-label="Zoom out"
         title="Zoom out"
       >
@@ -93,8 +107,7 @@ export default function Toolbar({
       <button
         type="button"
         className="ptk-button"
-        onClick={onZoomIn}
-        disabled={!ready || scale >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
+        {...guard(!ready || scale >= ZOOM_STEPS[ZOOM_STEPS.length - 1], onZoomIn)}
         aria-label="Zoom in"
         title="Zoom in"
       >

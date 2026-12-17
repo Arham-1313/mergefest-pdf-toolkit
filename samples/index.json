@@ -33,5 +33,19 @@
     "date": "2026-12-02",
     "pageCount": 1,
     "id": 5
+  },
+  {
+    "file": "winter-vacation-two-columns.pdf",
+    "title": "Guidelines for the winter vacation",
+    "date": "2026-12-05",
+    "pageCount": 1,
+    "id": 6
+  },
+  {
+    "file": "bhawan-day-tagged.pdf",
+    "title": "Bhawan day 2026",
+    "date": "2026-12-06",
+    "pageCount": 1,
+    "id": 7
   }
 ]

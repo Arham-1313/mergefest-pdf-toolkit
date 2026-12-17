@@ -25,6 +25,7 @@
     "build:demo": "vite build --config demo/vite.config.js",
     "check:bundle": "node scripts/check-demo-bundle.js",
     "test": "vitest run",
+    "test:a11y": "playwright test",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
@@ -37,7 +38,9 @@
     "pdfjs-dist": "6.5.438"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.14",

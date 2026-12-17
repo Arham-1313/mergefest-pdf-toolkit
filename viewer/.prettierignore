@@ -3,3 +3,5 @@ dist-demo
 compat/dist
 compat/package-lock.json
 package-lock.json
+test-results
+a11y-report
