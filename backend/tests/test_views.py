@@ -25,6 +25,10 @@ def test_document_list(client, fee, add_sample):
         "uploadedAt": fee.uploaded_at.isoformat(),
         "pageCount": 1,
         "fileUrl": f"/api/pdf/documents/{fee.pk}/file/",
+        "thumbnailUrl": (
+            f"/api/pdf/documents/{fee.pk}/thumbnail/"
+            f"?v={int(fee.indexed_at.timestamp() * 1_000_000)}"
+        ),
     }
 
 
@@ -57,6 +61,61 @@ def test_document_file_missing_on_disk(client, fee):
     assert response.status_code == 404
 
 
+def test_document_thumbnail(client, fee):
+    version = int(fee.indexed_at.timestamp() * 1_000_000)
+    response = client.get(reverse("pdf_toolkit:document-thumbnail", args=[fee.pk]), {"v": version})
+
+    assert response.status_code == 200
+    assert response["Content-Type"] == "image/jpeg"
+    assert response["Cache-Control"] == "public, max-age=31536000, immutable"
+    assert b"".join(response.streaming_content).startswith(b"\xff\xd8")
+
+
+def test_document_thumbnail_without_current_version_must_revalidate(client, fee):
+    url = reverse("pdf_toolkit:document-thumbnail", args=[fee.pk])
+
+    response = client.get(url)
+
+    assert response.status_code == 200
+    assert response["Cache-Control"] == "public, max-age=0, must-revalidate"
+
+
+def test_document_thumbnail_with_stale_version_must_revalidate(client, fee):
+    url = reverse("pdf_toolkit:document-thumbnail", args=[fee.pk])
+
+    response = client.get(url, {"v": "old"})
+
+    assert response.status_code == 200
+    assert response["Cache-Control"] == "public, max-age=0, must-revalidate"
+
+
+def test_document_without_thumbnail_has_null_url(client, db):
+    document = Document.objects.create(title="Unrenderable PDF")
+
+    response = client.get(reverse("pdf_toolkit:document-detail", args=[document.pk]))
+
+    assert response.status_code == 200
+    assert response.json()["thumbnailUrl"] is None
+
+
+def test_document_thumbnail_missing_on_disk(client, fee):
+    fee.thumbnail.storage.delete(fee.thumbnail.name)
+
+    response = client.get(reverse("pdf_toolkit:document-thumbnail", args=[fee.pk]))
+
+    assert response.status_code == 404
+
+
+def test_authenticated_thumbnail_is_not_cached(client, fee, settings, django_user_model):
+    settings.PDF_TOOLKIT_LOGIN_REQUIRED = True
+    client.force_login(django_user_model.objects.create_user("student"))
+
+    response = client.get(reverse("pdf_toolkit:document-thumbnail", args=[fee.pk]))
+
+    assert response.status_code == 200
+    assert response["Cache-Control"] == "private, no-store"
+
+
 def test_search(client, fee):
     response = client.get(reverse("pdf_toolkit:search"), {"q": "late fine"})
 
@@ -85,6 +144,7 @@ def test_post_not_allowed(client, db):
         ("document-list", []),
         ("document-detail", [1]),
         ("document-file", [1]),
+        ("document-thumbnail", [1]),
         ("search", []),
     ],
 )

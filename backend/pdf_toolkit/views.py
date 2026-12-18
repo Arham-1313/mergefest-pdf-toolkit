@@ -16,6 +16,12 @@ from .search import search_pages
 PAGE_SIZE = 50
 
 
+def thumbnail_version(document):
+    if not document.indexed_at:
+        return None
+    return str(int(document.indexed_at.timestamp() * 1_000_000))
+
+
 def login_required_if_set(view):
     """Apps that only show documents to logged-in users set PDF_TOOLKIT_LOGIN_REQUIRED."""
 
@@ -29,6 +35,17 @@ def login_required_if_set(view):
     return wrapper
 
 
+def thumbnail_url(document):
+    if not document.thumbnail:
+        return None
+    url = reverse("pdf_toolkit:document-thumbnail", args=[document.pk])
+    version = thumbnail_version(document)
+    if version:
+        # A new version number in the URL makes browsers fetch a replaced image.
+        return f"{url}?v={version}"
+    return url
+
+
 def document_json(document):
     return {
         "id": document.pk,
@@ -36,6 +53,7 @@ def document_json(document):
         "uploadedAt": document.uploaded_at.isoformat(),
         "pageCount": document.page_count,
         "fileUrl": reverse("pdf_toolkit:document-file", args=[document.pk]),
+        "thumbnailUrl": thumbnail_url(document),
     }
 
 
@@ -97,6 +115,29 @@ def parse_date(request, name):
         except ValueError:
             pass
     raise ValueError(f"'{name}' must be a date like 2026-12-01.")
+
+
+@require_GET
+@login_required_if_set
+def document_thumbnail(request, pk):
+    document = get_object_or_404(Document, pk=pk)
+    if not document.thumbnail:
+        raise Http404("This document has no thumbnail.")
+    try:
+        f = document.thumbnail.open("rb")
+    except FileNotFoundError:
+        raise Http404("The thumbnail for this document is missing.") from None
+    response = FileResponse(f, content_type="image/jpeg")
+    if getattr(settings, "PDF_TOOLKIT_LOGIN_REQUIRED", False):
+        # Images behind a login must not be kept by browser or shared caches.
+        response["Cache-Control"] = "private, no-store"
+    else:
+        version = thumbnail_version(document)
+        if version is not None and request.GET.get("v") == version:
+            response["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response["Cache-Control"] = "public, max-age=0, must-revalidate"
+    return response
 
 
 @require_GET

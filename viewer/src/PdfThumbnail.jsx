@@ -6,10 +6,14 @@ import useInView from "./useInView.js";
 
 // A small picture of one page, e.g. for a list of notices. The PDF is only
 // fetched once the thumbnail scrolls near the screen.
-export default function PdfThumbnail({ url, page = 1, width = 120, className }) {
+export default function PdfThumbnail({ url, thumbnailUrl, page = 1, width = 120, className }) {
   const ref = useRef(null);
   const inView = useInView(ref);
-  const { pdf, error } = useDocument(inView ? url : null);
+  const [failedThumbnailUrl, setFailedThumbnailUrl] = useState(null);
+
+  const showThumbnail = page === 1 && Boolean(thumbnailUrl) && failedThumbnailUrl !== thumbnailUrl;
+  const [thumbnailSize, setThumbnailSize] = useState(null);
+  const { pdf, error } = useDocument(inView && !showThumbnail ? url : null);
   const number = pdf ? Math.min(page, pdf.numPages) : page;
   const [loaded, setLoaded] = useState({ pdf: null, number: null, size: null, error: false });
   const [drawState, setDrawState] = useState({
@@ -47,6 +51,7 @@ export default function PdfThumbnail({ url, page = 1, width = 120, className }) 
   const drawError = drawMatches && drawState.error;
 
   const failed = Boolean(error || pageError || drawError);
+  const serverThumbnailActive = inView && showThumbnail;
 
   const handleDrawn = useCallback(() => {
     setDrawState({ pdf, number, drawn: true, error: false });
@@ -58,7 +63,13 @@ export default function PdfThumbnail({ url, page = 1, width = 120, className }) 
 
   const scale = size ? width / size.width : null;
   // A4 proportions until the real size is known.
-  const height = size ? Math.floor(size.height * scale) : Math.round(width * Math.SQRT2);
+  const serverSize = thumbnailSize?.url === thumbnailUrl ? thumbnailSize : null;
+  const height =
+    showThumbnail && serverSize
+      ? Math.round((width * serverSize.height) / serverSize.width)
+      : size
+        ? Math.floor(size.height * scale)
+        : Math.round(width * Math.SQRT2);
 
   return (
     <div
@@ -68,7 +79,21 @@ export default function PdfThumbnail({ url, page = 1, width = 120, className }) 
       role="img"
       aria-label={`Page ${number}`}
     >
-      {size && !failed && (
+      {serverThumbnailActive && (
+        <img
+          className="ptk-thumbnail-image"
+          src={thumbnailUrl}
+          alt=""
+          onLoad={(event) => {
+            const { naturalWidth, naturalHeight } = event.currentTarget;
+            if (naturalWidth && naturalHeight) {
+              setThumbnailSize({ url: thumbnailUrl, width: naturalWidth, height: naturalHeight });
+            }
+          }}
+          onError={() => setFailedThumbnailUrl(thumbnailUrl)}
+        />
+      )}
+      {size && !failed && !showThumbnail && (
         <PdfPage
           pdf={pdf}
           number={number}
@@ -81,8 +106,10 @@ export default function PdfThumbnail({ url, page = 1, width = 120, className }) 
           onError={handleDrawError}
         />
       )}
-      {!drawn && !failed && <span className="ptk-thumbnail-placeholder" aria-hidden="true" />}
-      {failed && (
+      {!serverThumbnailActive && !drawn && !failed && (
+        <span className="ptk-thumbnail-placeholder" aria-hidden="true" />
+      )}
+      {!serverThumbnailActive && failed && (
         <span
           className="ptk-thumbnail-error"
           aria-hidden="true"

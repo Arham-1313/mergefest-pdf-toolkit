@@ -46,6 +46,8 @@ function Viewer({
   title,
   fileName,
   initialPage = 1,
+  focusPage = null,
+  highlights = [],
   onPageChange,
   theme = "auto",
   className,
@@ -68,6 +70,7 @@ function Viewer({
   const [page, setPage] = useState(1);
   const pageRef = useRef(1);
   const firstPage = useRef(initialPage);
+  const alignInitialPage = useRef(initialPage > 1);
   const committed = useRef(null);
 
   const [fullscreen, setFullscreen] = useState(false);
@@ -119,6 +122,7 @@ function Viewer({
   );
 
   function scrollToPage(number) {
+    alignInitialPage.current = false;
     const el = scrollRef.current;
     if (!el || !layout.length) return;
     const target = Math.min(Math.max(number, 1), layout.length);
@@ -138,6 +142,7 @@ function Viewer({
     const { scrollTop: top, scrollLeft: left } = el;
     // Programmatic moves were recorded synchronously. Ignore their queued events.
     if (top === previous.scrollTop && left === previous.scrollLeft) return;
+    alignInitialPage.current = false;
     const movedVertically = top !== previous.scrollTop;
     previous.scrollTop = top;
     previous.scrollLeft = left;
@@ -180,7 +185,7 @@ function Viewer({
       return;
 
     let anchor = null;
-    if (!previous || !previous.width || !previous.height) {
+    if (!previous || !previous.width || !previous.height || alignInitialPage.current) {
       const target = Math.min(Math.max(firstPage.current, 1), layout.length);
       el.scrollTop = layout[target - 1].top - PAGE_GAP;
       changePage(target);
@@ -195,6 +200,22 @@ function Viewer({
     committed.current = { layout, width, height, ...readScroll(el), anchor };
     setScroll(readScroll(el));
   }, [layout, view, changePage]);
+
+  const lastFocusPageRef = useRef(null);
+  useLayoutEffect(() => {
+    if (!focusPage || layout.length === 0) return;
+    if (lastFocusPageRef.current === focusPage) return;
+    lastFocusPageRef.current = focusPage;
+    const target = Math.min(Math.max(focusPage, 1), layout.length);
+    const el = scrollRef.current;
+    if (el) {
+      el.scrollTop = layout[target - 1].top - PAGE_GAP;
+      if (committed.current) {
+        Object.assign(committed.current, readScroll(el), { anchor: null });
+      }
+      setScroll(readScroll(el));
+    }
+  }, [focusPage, layout]);
 
   let content;
   if (error) {
@@ -229,6 +250,7 @@ function Viewer({
               scale={activeScale}
               visible={isVisible}
               tile={tile}
+              highlights={highlights.filter((h) => h.page === i + 1)}
               style={{ marginBottom: PAGE_GAP }}
             />
           );

@@ -1,8 +1,10 @@
+from django import forms
 from django.contrib import admin, messages
 from django.db.models import Count, Exists, OuterRef, Q
 
 from .extraction import index_document
 from .models import Document, Page
+from .validators import validate_pdf_upload
 
 
 class ExtractionFailedFilter(admin.SimpleListFilter):
@@ -64,8 +66,23 @@ class PageInline(admin.TabularInline):
         return False
 
 
+class DocumentAdminForm(forms.ModelForm):
+    class Meta:
+        model = Document
+        fields = ["title", "file"]
+
+    def clean_file(self):
+        file = self.cleaned_data["file"]
+        # Only check a newly uploaded file, so a document that's already over
+        # the limit can still have its title edited.
+        if "file" in self.changed_data:
+            validate_pdf_upload(file)
+        return file
+
+
 @admin.register(Document)
 class DocumentAdmin(admin.ModelAdmin):
+    form = DocumentAdminForm
     list_display = ["title", "page_count", "pages_missing", "uploaded_at", "has_text"]
     list_filter = [ExtractionFailedFilter, NoTextFilter, SomePagesMissingFilter]
     search_fields = ["title"]

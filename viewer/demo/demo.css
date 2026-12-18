@@ -194,3 +194,30 @@ body {
     color: #58a6ff;
   }
 }
+
+@media (max-width: 767px) {
+  .demo {
+    flex-direction: column;
+    height: auto;
+    min-height: 100%;
+  }
+
+  .demo-sidebar {
+    width: 100%;
+    max-height: 40vh;
+    border-right: none;
+    border-bottom: 1px solid #d1d9e0;
+  }
+
+  .demo-main {
+    flex: none;
+    height: 75vh;
+    min-height: 480px;
+  }
+}
+
+@media (max-width: 767px) and (prefers-color-scheme: dark) {
+  .demo-sidebar {
+    border-bottom-color: #30363d;
+  }
+}

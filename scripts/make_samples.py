@@ -353,6 +353,133 @@ def scanned_timings():
     )
 
 
+def save_to(pdf, directory, name, title):
+    pdf.set_title(title)
+    pdf.output(directory / name)
+
+
+def make_compare_pairs():
+    compare_dir = OUT / "compare"
+    compare_dir.mkdir(exist_ok=True)
+    pairs = []
+
+    def build_pair(pair_id, label, expected_changes, make_old, make_new):
+        old_name = f"{pair_id}-old.pdf"
+        new_name = f"{pair_id}-new.pdf"
+        save_to(make_old(), compare_dir, old_name, f"{label} (Old)")
+        save_to(make_new(), compare_dir, new_name, f"{label} (New)")
+        pairs.append(
+            {
+                "id": pair_id,
+                "label": label,
+                "oldFile": f"compare/{old_name}",
+                "newFile": f"compare/{new_name}",
+                "expectedChanges": expected_changes,
+            }
+        )
+
+    # 1. Date change
+    def date_notice(deadline):
+        pdf = Notice("Office of the Chief Warden")
+        pdf.add_page()
+        pdf.ref_line("CW/FEE/2026/77", "1 December 2026")
+        pdf.heading("Hostel fee payment deadline")
+        pdf.para(
+            f"All residents must pay the hostel and mess fee online by {deadline}. "
+            "Late payments will attract a fine of Rs. 100 per day."
+        )
+        pdf.signature("Chief Warden", "IIT Roorkee")
+        return pdf
+
+    build_pair(
+        "date-change",
+        "Changed deadline date",
+        1,
+        lambda: date_notice("20 December 2026"),
+        lambda: date_notice("24 December 2026"),
+    )
+
+    # 2. Table row change
+    def fee_table_notice(mess_amount):
+        pdf = Notice("Office of the Chief Warden")
+        pdf.add_page()
+        pdf.ref_line("CW/FEE/2026/80", "2 December 2026")
+        pdf.heading("Revised hostel and mess charges")
+        pdf.grid(
+            [
+                ("Item", "Amount (Rs.)"),
+                ("Hostel seat rent", "12,500"),
+                ("Mess advance", mess_amount),
+                ("Electricity and water", "3,200"),
+            ],
+            (110, 56),
+        )
+        pdf.signature("Chief Warden", "IIT Roorkee")
+        return pdf
+
+    build_pair(
+        "table-row-change",
+        "Changed table row",
+        1,
+        lambda: fee_table_notice("24,000"),
+        lambda: fee_table_notice("26,500"),
+    )
+
+    # 3. Removed paragraph
+    def rules_notice(include_guest_rule):
+        pdf = Notice("Mahatma Gandhi Central Library")
+        pdf.add_page()
+        pdf.ref_line("MGCL/2026/GEN/9", "3 December 2026")
+        pdf.heading("Reading hall rules")
+        pdf.para("The ground floor reading hall is open round the clock during examination weeks.")
+        if include_guest_rule:
+            pdf.para("External visitors are not permitted inside the reading hall after 20:00.")
+        pdf.para("Silence must be kept in all reading halls at all times.")
+        pdf.signature("Librarian", "IIT Roorkee")
+        return pdf
+
+    build_pair(
+        "removed-paragraph",
+        "Removed paragraph",
+        1,
+        lambda: rules_notice(True),
+        lambda: rules_notice(False),
+    )
+
+    # 4. Text that only moved to the next page (0 real changes)
+    def moved_notice(split_before_second):
+        pdf = Notice("Academic Affairs Office")
+        pdf.add_page()
+        pdf.ref_line("AAO/2026/12", "4 December 2026")
+        pdf.heading("Course registration instructions")
+        pdf.para("Students must verify their registered courses on the academic portal.")
+        if split_before_second:
+            pdf.add_page()
+        pdf.para("Any discrepancy must be reported to the department office before Friday.")
+        pdf.signature("Assistant Registrar", "IIT Roorkee")
+        return pdf
+
+    build_pair(
+        "moved-text",
+        "Paragraph moved to next page (no real change)",
+        0,
+        lambda: moved_notice(False),
+        lambda: moved_notice(True),
+    )
+
+    # 5. No change at all (0 real changes)
+    build_pair(
+        "no-change",
+        "Identical notices (no change)",
+        0,
+        lambda: date_notice("20 December 2026"),
+        lambda: date_notice("20 December 2026"),
+    )
+
+    (compare_dir / "manifest.json").write_text(json.dumps(pairs, indent=2) + "\n")
+    print(f"Generated {len(pairs)} comparison pairs in {compare_dir}")
+
+
 def main():
     OUT.mkdir(exist_ok=True)
     notices = [
@@ -367,6 +494,7 @@ def main():
     (OUT / "index.json").write_text(json.dumps(notices, indent=2) + "\n")
     for notice in notices:
         print(f"{notice['file']}: {notice['pageCount']} page(s)")
+    make_compare_pairs()
 
 
 if __name__ == "__main__":
