@@ -2,6 +2,7 @@ import React, { memo, useEffect, useRef, useState } from "react";
 
 import { cappedPixelRatio } from "./layout.js";
 import { renderTextLayer } from "./pdfjs.js";
+import { applyReadingOrder, applyTaggedOrder, readingOrder, taggedStructure } from "./structure.js";
 
 function releaseCanvas(canvas) {
   if (!canvas) return;
@@ -12,10 +13,18 @@ function releaseCanvas(canvas) {
 function PdfPage({
   pdf,
   number,
+  pageCount,
   width,
   height,
   scale,
   visible,
+  // The text layer is kept for more pages than the canvas (see PdfViewer), so
+  // a screen reader can read on past the pages on screen.
+  textVisible = visible,
+  // Pages without text get "button" (next to the loaded ones) or "plain".
+  placeholder = null,
+  onGoToPage,
+  onFocusPage,
   tile,
   highlights,
   style,
@@ -23,6 +32,8 @@ function PdfPage({
   onError,
   decorative = false,
 }) {
+  const pageRef = useRef(null);
+  const buttonFocused = useRef(false);
   const canvasRef = useRef(null);
   const tileCanvasRef = useRef(null);
   const textLayerRef = useRef(null);
@@ -30,6 +41,8 @@ function PdfPage({
   const tileDrawnAt = useRef(null);
   const textBuiltAt = useRef(null);
   const [failed, setFailed] = useState(false);
+  // Whether the page has any text: null until its text layer has been built.
+  const [hasText, setHasText] = useState(null);
 
   const ratio = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
   const baseRatio = cappedPixelRatio(width, height, ratio);
@@ -126,24 +139,38 @@ function PdfPage({
   }, [pdf, number, scale, visible, overCap, ratio, tile]);
 
   useEffect(() => {
-    if (!visible || decorative || textBuiltAt.current === scale) return undefined;
+    if (decorative) return undefined;
+    if (!textVisible) {
+      if (textLayerRef.current) textLayerRef.current.replaceChildren();
+      textBuiltAt.current = null;
+      return undefined;
+    }
+    if (textBuiltAt.current === scale) return undefined;
 
     let cancelled = false;
     let task = null;
     pdf
       .getPage(number)
-      .then((page) => {
-        if (cancelled) return undefined;
+      .then(async (page) => {
+        // A tagged PDF says what its headings, lists and tables are.
+        const tree = page.getStructTree ? await page.getStructTree().catch(() => null) : null;
+        const tagged = tree ? taggedStructure(tree) : null;
+        const textContent = await page.getTextContent({ includeMarkedContent: Boolean(tagged) });
         const container = textLayerRef.current;
-        if (!container) return undefined;
+        if (cancelled || !container) return;
         container.replaceChildren();
         container.style.setProperty("--total-scale-factor", String(scale));
         const viewport = page.getViewport({ scale });
-        const textContentSource = page.streamTextContent();
-        task = renderTextLayer({ textContentSource, container, viewport });
-        return task.promise.then(() => {
-          textBuiltAt.current = scale;
-        });
+        task = renderTextLayer({ textContentSource: textContent, container, viewport });
+        await task.promise;
+        if (cancelled) return;
+        if (tagged) {
+          applyTaggedOrder(container, tagged);
+        } else {
+          applyReadingOrder(container, readingOrder(textContent.items), task.textDivs);
+        }
+        textBuiltAt.current = scale;
+        setHasText(textContent.items.some((item) => item.str && item.str.trim() !== ""));
       })
       .catch((error) => {
         if (!cancelled && error.name !== "AbortException") {
@@ -156,21 +183,57 @@ function PdfPage({
       cancelled = true;
       if (task) task.cancel();
     };
-  }, [pdf, number, scale, visible, decorative, onError]);
+  }, [pdf, number, scale, textVisible, decorative, onError]);
+
+  // Focusing "Go to page" scrolls the page into view, which loads it and
+  // removes the button. Keep the reader's place by moving focus to the page.
+  useEffect(() => {
+    if (textVisible && buttonFocused.current && pageRef.current) {
+      buttonFocused.current = false;
+      pageRef.current.focus({ preventScroll: true });
+    }
+  }, [textVisible]);
+
+  if (decorative) {
+    return (
+      <div className="ptk-page" style={{ width, height, ...style }} data-page={number}>
+        <canvas ref={canvasRef} style={{ width, height }} aria-hidden="true" />
+        <div ref={textLayerRef} className="textLayer" />
+        {failed && <span className="ptk-page-error">This page couldn&apos;t be shown.</span>}
+      </div>
+    );
+  }
+
+  const total = pageCount ? ` of ${pageCount}` : "";
+  const label = textVisible ? `Page ${number}${total}` : `Page ${number}${total}, not loaded`;
+  // The canvas is only a picture of the text in the text layer. Screen readers
+  // only hear about it when it's all there is: a scanned page.
+  const canvasLabel =
+    hasText === false
+      ? { role: "img", "aria-label": `Page ${number}${total}: scanned image, no text to read` }
+      : { "aria-hidden": "true" };
 
   return (
-    <div className="ptk-page" style={{ width, height, ...style }} data-page={number}>
-      <canvas
-        ref={canvasRef}
-        style={{ width, height }}
-        role={decorative ? undefined : "img"}
-        aria-label={decorative ? undefined : `Page ${number}`}
-        aria-hidden={decorative || undefined}
-      />
+    <div
+      ref={pageRef}
+      className="ptk-page"
+      style={{ width, height, ...style }}
+      data-page={number}
+      role="group"
+      aria-label={label}
+      tabIndex={-1}
+      onFocus={(event) => {
+        // Focus inside the page keeps its text loaded. Not for "Go to page"
+        // itself: loading would remove the button before it could be clicked.
+        if (onFocusPage && !event.target.classList.contains("ptk-goto")) onFocusPage(number);
+      }}
+    >
+      <canvas ref={canvasRef} style={{ width, height }} {...canvasLabel} />
       {overCap && tile && (
         <canvas
           ref={tileCanvasRef}
           className="ptk-page-tile"
+          aria-hidden="true"
           style={{
             position: "absolute",
             left: tile.left,
@@ -182,6 +245,22 @@ function PdfPage({
         />
       )}
       <div ref={textLayerRef} className="textLayer" />
+      {!textVisible && placeholder === "button" && (
+        <button
+          type="button"
+          className="ptk-button ptk-goto"
+          onFocus={() => {
+            buttonFocused.current = true;
+          }}
+          onBlur={() => {
+            buttonFocused.current = false;
+          }}
+          onClick={() => onGoToPage?.(number)}
+        >
+          Go to page {number}
+        </button>
+      )}
+
       {highlights && highlights.length > 0 && (
         <div className="ptk-highlights" aria-hidden="true">
           {highlights.map((h) => (

@@ -16,15 +16,22 @@ import { fakePdf, loadingTask } from "./fakePdf.js";
 
 vi.mock("../src/pdfjs.js", () => ({
   loadDocument: vi.fn(),
+  // Like PDF.js: one span per text item, in textDivs in the same order.
   renderTextLayer: vi.fn(({ textContentSource, container }) => {
-    if (textContentSource) {
+    const textDivs = textContentSource.items.map((item) => {
       const span = document.createElement("span");
-      span.textContent = textContentSource;
+      span.textContent = item.str;
       container.appendChild(span);
-    }
-    return { promise: Promise.resolve(), cancel: vi.fn() };
+      return span;
+    });
+    return { promise: Promise.resolve(), cancel: vi.fn(), textDivs };
   }),
 }));
+
+// The picture of a page. It's hidden from screen readers when the page has
+// text, so it's found by where it is rather than by its name.
+const canvasOf = (number) => document.querySelector(`[data-page="${number}"] > canvas`);
+const status = () => document.querySelector('[role="status"]');
 
 const PAGE = { width: 600, height: 800, text: "Sample notice text" };
 
@@ -43,10 +50,10 @@ describe("PdfViewer", () => {
 
     expect(screen.getByText("Loading…")).toBeInTheDocument();
     expect(await screen.findByText("1 / 3")).toBeInTheDocument();
-    expect(screen.getAllByRole("img").map((page) => page.getAttribute("aria-label"))).toEqual([
-      "Page 1",
-      "Page 2",
-      "Page 3",
+    expect(screen.getAllByRole("group").map((page) => page.getAttribute("aria-label"))).toEqual([
+      "Page 1 of 3",
+      "Page 2 of 3",
+      "Page 3 of 3",
     ]);
     expect(loadDocument).toHaveBeenCalledWith("/notice.pdf");
   });
@@ -58,12 +65,25 @@ describe("PdfViewer", () => {
     await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
   });
 
-  it("builds a text layer only for drawn pages near the screen", async () => {
+  it("builds text layers for the pages near the screen and three more either side", async () => {
+    pdf = fakePdf(Array(12).fill(PAGE));
     render(<PdfViewer url="/notice.pdf" />);
-    await screen.findByText("1 / 3");
+    await screen.findByText("1 / 12");
 
-    await waitFor(() => expect(pdf.pages[0].streamTextContent).toHaveBeenCalled());
-    expect(pdf.pages[2].streamTextContent).not.toHaveBeenCalled();
+    // Pages 1 and 2 are near the screen (800px tall in tests), so 1 to 5 get text.
+    await waitFor(() => expect(pdf.pages[4].getTextContent).toHaveBeenCalled());
+    expect(pdf.pages[5].getTextContent).not.toHaveBeenCalled();
+    expect(pdf.pages[1].render).toHaveBeenCalled();
+    expect(pdf.pages[4].render).not.toHaveBeenCalled();
+
+    // Only the first page that isn't loaded has a way in.
+    expect(screen.getByRole("group", { name: "Page 6 of 12, not loaded" })).toContainElement(
+      screen.getByRole("button", { name: "Go to page 6" }),
+    );
+    expect(screen.getByRole("group", { name: "Page 7 of 12, not loaded" })).not.toHaveTextContent(
+      /./,
+    );
+    expect(screen.queryByRole("button", { name: "Go to page 7" })).toBeNull();
 
     const firstPage = document.querySelector('[data-page="1"]');
     const textLayer = firstPage.querySelector(".textLayer");
@@ -86,6 +106,13 @@ describe("PdfViewer", () => {
     expect(scannedLayer).toBeInTheDocument();
     expect(scannedLayer).toBeEmptyDOMElement();
 
+    // A page with text: the canvas is only a picture of it, so it's hidden.
+    expect(canvasOf(1)).toHaveAttribute("aria-hidden", "true");
+    // A scanned page: the picture is all there is, and it says so.
+    expect(
+      await screen.findByRole("img", { name: "Page 2 of 2: scanned image, no text to read" }),
+    ).toBe(canvasOf(2));
+
     await user.click(screen.getByLabelText("Zoom in"));
     await waitFor(() => {
       const firstLayer = document.querySelector('[data-page="1"] .textLayer');
@@ -99,17 +126,59 @@ describe("PdfViewer", () => {
     render(<PdfViewer url="/notice.pdf" onPageChange={onPageChange} />);
     await screen.findByText("1 / 3");
 
-    expect(screen.getByLabelText("Previous page")).toBeDisabled();
+    expect(screen.getByLabelText("Previous page")).toHaveAttribute("aria-disabled", "true");
 
     await user.click(screen.getByLabelText("Next page"));
+    expect(status()).toHaveTextContent("Page 2 of 3");
     await user.click(screen.getByLabelText("Next page"));
 
     expect(screen.getByText("3 / 3")).toBeInTheDocument();
-    expect(screen.getByLabelText("Next page")).toBeDisabled();
+    expect(status()).toHaveTextContent("Page 3 of 3");
+    // On the last page Next can't be used, but keeps focus.
+    expect(screen.getByLabelText("Next page")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByLabelText("Next page")).toHaveFocus();
+    await user.click(screen.getByLabelText("Next page"));
     expect(onPageChange.mock.calls).toEqual([[2], [3]]);
 
     await user.click(screen.getByLabelText("Previous page"));
     expect(screen.getByText("2 / 3")).toBeInTheDocument();
+  });
+
+  it("can be used with only the keyboard, and zooming keeps focus", async () => {
+    const user = userEvent.setup();
+    render(<PdfViewer url="/notice.pdf" />);
+    await screen.findByText("100%");
+
+    // The toolbar is a named toolbar, and the pages can be scrolled with the keyboard.
+    expect(screen.getByRole("toolbar", { name: "PDF controls" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Pages" })).toHaveAttribute("tabindex", "0");
+
+    screen.getByLabelText("Zoom in").focus();
+    for (let i = 0; i < 6; i += 1) await user.keyboard("{Enter}");
+    expect(screen.getByText("400%")).toBeInTheDocument();
+    expect(status()).toHaveTextContent("Zoom 400%");
+    // At the biggest zoom the button can't be used, but focus stays on it.
+    expect(screen.getByLabelText("Zoom in")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByLabelText("Zoom in")).toHaveFocus();
+  });
+
+  it("says the title and length once the document opens", async () => {
+    render(<PdfViewer url="/notice.pdf" title="Exam schedule" />);
+    await screen.findByText("1 / 3");
+    expect(status()).toHaveTextContent("Exam schedule, 3 pages");
+  });
+
+  it("goes to a page that isn't loaded and moves focus to it", async () => {
+    const user = userEvent.setup();
+    pdf = fakePdf(Array(12).fill(PAGE));
+    render(<PdfViewer url="/notice.pdf" />);
+    await screen.findByText("1 / 12");
+
+    await user.click(screen.getByRole("button", { name: "Go to page 6" }));
+
+    expect(screen.getByText("6 / 12")).toBeInTheDocument();
+    await waitFor(() => expect(pdf.pages[5].getTextContent).toHaveBeenCalled());
+    expect(screen.getByRole("group", { name: "Page 6 of 12" })).toBeInTheDocument();
   });
 
   it("updates the page number while scrolling", async () => {
@@ -132,7 +201,10 @@ describe("PdfViewer", () => {
 
     await user.click(screen.getByLabelText("Zoom in"));
     expect(screen.getByText("125%")).toBeInTheDocument();
-    expect(screen.getByLabelText("Page 1")).toHaveStyle({ width: "750px", height: "1000px" });
+    expect(screen.getByRole("group", { name: "Page 1 of 3" })).toHaveStyle({
+      width: "750px",
+      height: "1000px",
+    });
 
     await user.click(screen.getByLabelText("Zoom out"));
     await user.click(screen.getByLabelText("Zoom out"));
@@ -167,7 +239,7 @@ describe("PdfViewer", () => {
       await screen.findByText("1 / 3");
 
       expect(document.querySelector(".ptk-title")).toBeNull();
-      expect(screen.queryByRole("region")).toBeNull();
+      expect(document.querySelector(".ptk-viewer")).not.toHaveAttribute("role");
       expect(pdf.getMetadata).not.toHaveBeenCalled();
     });
 
@@ -193,7 +265,7 @@ describe("PdfViewer", () => {
       await screen.findByText("1 / 3");
 
       expect(document.querySelector(".ptk-title")).toBeNull();
-      expect(screen.queryByRole("region")).toBeNull();
+      expect(document.querySelector(".ptk-viewer")).not.toHaveAttribute("role");
     });
 
     it("uses the title stored in the PDF with title={true}", async () => {
@@ -222,7 +294,7 @@ describe("PdfViewer", () => {
       await act(async () => {});
 
       expect(document.querySelector(".ptk-title")).toBeNull();
-      expect(screen.queryByRole("region")).toBeNull();
+      expect(document.querySelector(".ptk-viewer")).not.toHaveAttribute("role");
     });
 
     it("shows nothing when the metadata can't be read", async () => {
@@ -265,7 +337,7 @@ describe("PdfViewer", () => {
       rerender(<PdfViewer url="/second.pdf" />);
 
       expect(screen.queryByText("Exam schedule")).toBeNull();
-      expect(screen.queryByRole("region")).toBeNull();
+      expect(document.querySelector(".ptk-viewer")).not.toHaveAttribute("role");
     });
 
     describe("in a narrow viewer", () => {
@@ -302,7 +374,7 @@ describe("PdfViewer", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Couldn't open this PDF. Invalid PDF structure.",
     );
-    expect(screen.getByLabelText("Next page")).toBeDisabled();
+    expect(screen.getByLabelText("Next page")).toHaveAttribute("aria-disabled", "true");
     expect(consoleError).not.toHaveBeenCalled();
     consoleError.mockRestore();
   });
@@ -372,14 +444,17 @@ describe("PdfViewer", () => {
     render(<PdfViewer url="/mixed.pdf" />);
 
     expect(await screen.findByText("1 / 2")).toBeInTheDocument();
-    expect(screen.getByLabelText("Page 2")).toHaveStyle({ width: "600px", height: "800px" });
+    expect(screen.getByLabelText(/^Page 2 of 2/)).toHaveStyle({ width: "600px", height: "800px" });
 
     await act(async () => {
       resolvePage2();
     });
 
     await waitFor(() => {
-      expect(screen.getByLabelText("Page 2")).toHaveStyle({ width: "800px", height: "400px" });
+      expect(screen.getByLabelText(/^Page 2 of 2/)).toHaveStyle({
+        width: "800px",
+        height: "400px",
+      });
     });
   });
 
@@ -426,7 +501,7 @@ describe("PdfViewer", () => {
 
       let expectedLayout;
       await waitFor(() => {
-        const page150 = screen.getByLabelText("Page 150");
+        const page150 = screen.getByLabelText(/^Page 150 of/);
         const scale = parseFloat(page150.style.width) / 800;
         expectedLayout = layoutPages(
           [{ width: 600, height: 800 }, ...Array(299).fill({ width: 800, height: 400 })],
@@ -524,7 +599,7 @@ describe("PdfViewer", () => {
         expect(tile.width).toBeGreaterThan(0);
       });
 
-      const baseCanvas = screen.getByLabelText("Page 1");
+      const baseCanvas = canvasOf(1);
       expect(baseCanvas.width * baseCanvas.height).toBeLessThanOrEqual(MAX_CANVAS_PIXELS);
       expect(Math.max(baseCanvas.width, baseCanvas.height)).toBeLessThanOrEqual(
         MAX_CANVAS_DIMENSION,
@@ -593,19 +668,19 @@ describe("PdfViewer", () => {
     render(<PdfViewer url="/long.pdf" />);
     await screen.findByText("1 / 50");
 
-    await waitFor(() => expect(screen.getByLabelText("Page 1").width).toBeGreaterThan(0));
+    await waitFor(() => expect(canvasOf(1).width).toBeGreaterThan(0));
 
     const scroller = document.querySelector(".ptk-scroll");
     // Scroll down near page 25 (each page is 800 + 12 = 812px).
     fireEvent.scroll(scroller, { target: { scrollTop: 24 * 812 } });
 
-    await waitFor(() => expect(screen.getByLabelText("Page 25").width).toBeGreaterThan(0));
-    expect(screen.getByLabelText("Page 1").width).toBe(0);
-    expect(screen.getByLabelText("Page 1").height).toBe(0);
+    await waitFor(() => expect(canvasOf(25).width).toBeGreaterThan(0));
+    expect(canvasOf(1).width).toBe(0);
+    expect(canvasOf(1).height).toBe(0);
 
-    const activeCanvases = screen
-      .getAllByRole("img")
-      .filter((canvas) => canvas.width > 0 && canvas.height > 0);
+    const activeCanvases = Array.from(
+      document.querySelectorAll("[data-page] > canvas:not(.ptk-page-tile)"),
+    ).filter((canvas) => canvas.width > 0 && canvas.height > 0);
     expect(activeCanvases.length).toBeLessThanOrEqual(4);
   });
 
@@ -700,7 +775,7 @@ describe("PdfViewer", () => {
       await baseTasks[2].promise;
     });
 
-    const pageCanvas = screen.getByLabelText("Page 1");
+    const pageCanvas = canvasOf(1);
     expect(pageCanvas.width).toBe(600);
     expect(pageCanvas.height).toBe(800);
   });

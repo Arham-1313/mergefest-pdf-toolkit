@@ -1,4 +1,5 @@
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from django.core.files.base import ContentFile
@@ -73,6 +74,19 @@ def test_admin_refuses_a_file_that_isnt_a_pdf(admin_client, settings):
     assert "isn't a PDF" in file_errors(response)[0]
     assert Document.objects.count() == 0
     assert media_files(settings) == []
+
+
+def test_invalid_upload_does_not_schedule_celery_extraction(admin_client, settings, monkeypatch):
+    settings.PDF_TOOLKIT_USE_CELERY = True
+    schedule = Mock()
+    monkeypatch.setattr("pdf_toolkit.admin.schedule_extraction", schedule)
+
+    response = add_document(admin_client, "notice.pdf", PHOTO)
+
+    assert response.status_code == 200
+    assert "isn't a PDF" in file_errors(response)[0]
+    schedule.assert_not_called()
+    assert Document.objects.count() == 0
 
 
 def test_admin_accepts_a_real_pdf(admin_client):

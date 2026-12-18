@@ -1,7 +1,9 @@
 """Regenerate the made-up notices in samples/.
 
-    pip install fpdf2 pillow
+    pip install fpdf2 pillow pikepdf
     python scripts/make_samples.py
+
+pikepdf is only used here, to add the structure tags to the tagged sample.
 
 Everything in these notices is invented. Real notices only go in the test set
 if they were already published to all students (see CONTRIBUTING.md).
@@ -10,9 +12,12 @@ if they were already published to all students (see CONTRIBUTING.md).
 import io
 import json
 import random
+import re
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pikepdf
 from fpdf import FPDF
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -353,6 +358,233 @@ def scanned_timings():
     )
 
 
+def two_column_notice():
+    """Plain text in two columns, untagged, like a newsletter-style circular.
+
+    Both columns use the same font and line height, so their lines sit on the
+    same baselines. A screen reader must still read the left column first, and
+    must not mistake the two columns for a table.
+    """
+    pdf = Notice("Office of the Dean of Students' Welfare")
+    pdf.add_page()
+    pdf.ref_line("DOSW/2026/CIR/31", "5 December 2026")
+    pdf.heading("Guidelines for the winter vacation")
+    left = (
+        "Students who are leaving the campus for the winter vacation must lock their "
+        "rooms and hand the keys to the bhawan office before they leave. Rooms left "
+        "unlocked will be locked by the bhawan staff, and the keys can be collected "
+        "from the office after the vacation. Electrical appliances such as heaters "
+        "and kettles must be switched off and unplugged. Students staying on the "
+        "campus must register at the bhawan office by 15 December 2026, so that the "
+        "mess can plan the number of meals."
+    )
+    right = (
+        "The central library, the student activity centre and the sports complex "
+        "will stay open during the vacation with shorter timings, which will be put "
+        "up on the notice boards. The hospital will run as usual. Students travelling "
+        "by the institute buses to the railway station should book their seats at "
+        "the transport office at least two days before. Any damage found in a room "
+        "after the vacation will be charged to the student who was allotted it."
+    )
+    pdf.set_font("Helvetica", "", 11)
+    top = pdf.get_y()
+    pdf.set_xy(22, top)
+    pdf.multi_cell(78, 6, left, new_x="LMARGIN", new_y="NEXT")
+    left_end = pdf.get_y()
+    pdf.set_xy(110, top)
+    pdf.multi_cell(78, 6, right, new_x="LMARGIN", new_y="NEXT")
+    pdf.set_y(max(left_end, pdf.get_y()) + 4)
+    pdf.para("We wish everyone a safe journey and a happy new year.")
+    pdf.signature("Dean of Students' Welfare", "IIT Roorkee")
+    return save(
+        pdf, "winter-vacation-two-columns.pdf", "Guidelines for the winter vacation", "2026-12-05"
+    )
+
+
+# A text object in a content stream that draws some text.
+TEXT_OBJECT = re.compile(rb"BT\b(?:(?!\bET\b).)*?\bT[jJ]\b(?:(?!\bET\b).)*?\bET\b", re.S)
+
+
+class Tagger:
+    """Records which structure element each piece of text drawn belongs to.
+
+    fpdf2 can't write a structure tree with headings, lists and tables, so
+    tag_pdf() adds one afterwards from what this recorded.
+    """
+
+    def __init__(self, pdf):
+        self.pdf = pdf
+        self.root = {"role": "Document", "children": []}
+        self.stack = [self.root]
+
+    def _count(self):
+        return len(TEXT_OBJECT.findall(bytes(self.pdf.pages[self.pdf.page].contents)))
+
+    @contextmanager
+    def group(self, role):
+        node = {"role": role, "children": []}
+        self.stack[-1]["children"].append(node)
+        self.stack.append(node)
+        yield
+        self.stack.pop()
+
+    @contextmanager
+    def leaf(self, role):
+        before = self._count()
+        yield
+        objects = list(range(before, self._count()))
+        self.stack[-1]["children"].append({"role": role, "objects": objects})
+
+
+def tag_pdf(path, tree, lang="en-IN"):
+    """Wraps the recorded text in marked content and adds the structure tree."""
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        page = pdf.pages[0]
+        owner = {}
+
+        def collect(node):
+            for obj in node.get("objects", []):
+                owner[obj] = node
+            for child in node.get("children", []):
+                collect(child)
+
+        collect(tree)
+
+        # Number the tagged text objects in the order they're drawn.
+        ops = pikepdf.parse_content_stream(page)
+        out, text_object, mcid, pending = [], 0, 0, None
+        mcids = {}
+        for operands, operator in ops:
+            name = str(operator)
+            if name == "BT":
+                pending = [(operands, operator)]
+                continue
+            if pending is not None:
+                pending.append((operands, operator))
+                if name != "ET":
+                    continue
+                draws_text = any(str(op) in ("Tj", "TJ") for _, op in pending)
+                node = owner.get(text_object) if draws_text else None
+                if node is not None:
+                    out.append(
+                        (
+                            [pikepdf.Name("/Span"), pikepdf.Dictionary(MCID=mcid)],
+                            pikepdf.Operator("BDC"),
+                        )
+                    )
+                    out.extend(pending)
+                    out.append(([], pikepdf.Operator("EMC")))
+                    mcids.setdefault(id(node), []).append(mcid)
+                    mcid += 1
+                else:
+                    out.extend(pending)
+                if draws_text:
+                    text_object += 1
+                pending = None
+                continue
+            out.append((operands, operator))
+        page.Contents = pdf.make_stream(pikepdf.unparse_content_stream(out))
+
+        root = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.StructTreeRoot))
+        parent_tree = [None] * mcid
+
+        def build(node, parent):
+            elem = pdf.make_indirect(
+                pikepdf.Dictionary(
+                    Type=pikepdf.Name.StructElem,
+                    S=pikepdf.Name("/" + node["role"]),
+                    P=parent,
+                    Pg=page.obj,
+                )
+            )
+            kids = []
+            for m in mcids.get(id(node), []):
+                kids.append(m)
+                parent_tree[m] = elem
+            for child in node.get("children", []):
+                kids.append(build(child, elem))
+            elem.K = pikepdf.Array(kids)
+            return elem
+
+        document = build(tree, root)
+        root.K = pikepdf.Array([document])
+        root.ParentTree = pdf.make_indirect(
+            pikepdf.Dictionary(Nums=pikepdf.Array([0, pikepdf.Array(parent_tree)]))
+        )
+        root.ParentTreeNextKey = 1
+        page.obj.StructParents = 0
+        pdf.Root.StructTreeRoot = root
+        pdf.Root.MarkInfo = pikepdf.Dictionary(Marked=True)
+        pdf.Root.Lang = pikepdf.String(lang)
+        pdf.save(path, deterministic_id=True)
+
+
+def tagged_notice():
+    """A tagged PDF: headings, a table and a list are in its structure tree."""
+    pdf = Notice("Office of the Chief Warden, Rajendra Bhawan")
+    pdf.add_page()
+    tags = Tagger(pdf)
+    pdf.ref_line("RJB/2026/EV/9", "6 December 2026")
+
+    with tags.leaf("H1"):
+        pdf.heading("Bhawan day 2026")
+    with tags.leaf("P"):
+        pdf.para(
+            "Rajendra Bhawan day will be held on Saturday, 19 December 2026. All residents "
+            "and their guests are invited. The programme for the evening is given below."
+        )
+
+    with tags.leaf("H2"):
+        pdf.set_font("Helvetica", "B", 11)
+        pdf.cell(0, 8, "Programme", new_x="LMARGIN", new_y="NEXT")
+    widths = (30, 80, 56)
+    rows = [
+        ("Time", "Event", "Venue"),
+        ("17:00", "Opening and welcome", "Bhawan lawns"),
+        ("17:30", "Quiz for first year students", "Common room"),
+        ("19:00", "Cultural programme", "Bhawan lawns"),
+        ("20:30", "Dinner", "Bhawan mess"),
+    ]
+    with tags.group("Table"):
+        for r, row in enumerate(rows):
+            with tags.group("TR"):
+                pdf.set_font("Helvetica", "B" if r == 0 else "", 10)
+                for c, (width, text) in enumerate(zip(widths, row, strict=True)):
+                    with tags.leaf("TH" if r == 0 else "TD"):
+                        last = c == len(row) - 1
+                        pdf.cell(
+                            width,
+                            7,
+                            text,
+                            border=1,
+                            new_x="LMARGIN" if last else "RIGHT",
+                            new_y="NEXT" if last else "TOP",
+                        )
+    pdf.ln(4)
+
+    with tags.leaf("H2"):
+        pdf.set_font("Helvetica", "B", 11)
+        pdf.cell(0, 8, "Please note", new_x="LMARGIN", new_y="NEXT")
+    notes = [
+        "Guests must leave the bhawan by 22:30.",
+        "Entry to the dinner is by coupon, which residents can collect from the office.",
+        "Volunteers for the evening should meet the cultural secretary on 15 December.",
+    ]
+    pdf.set_font("Helvetica", "", 11)
+    with tags.group("L"):
+        for i, note in enumerate(notes, start=1):
+            with tags.leaf("LI"):
+                pdf.cell(8, 6, f"{i}.")
+                pdf.multi_cell(0, 6, note, new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(2)
+    with tags.leaf("P"):
+        pdf.signature("Chief Warden", "Rajendra Bhawan")
+
+    entry = save(pdf, "bhawan-day-tagged.pdf", "Bhawan day 2026", "2026-12-06")
+    tag_pdf(OUT / entry["file"], tags.root)
+    return entry
+
+
 def save_to(pdf, directory, name, title):
     pdf.set_title(title)
     pdf.output(directory / name)
@@ -488,6 +720,8 @@ def main():
         placement_registration(),
         library_rules(),
         scanned_timings(),
+        two_column_notice(),
+        tagged_notice(),
     ]
     for i, notice in enumerate(notices, start=1):
         notice["id"] = i

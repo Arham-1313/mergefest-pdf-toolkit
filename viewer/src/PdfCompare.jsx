@@ -120,6 +120,7 @@ export default function PdfCompare({
           <div className="ptk-compare-pane-title">{oldTitle}</div>
           <PdfViewer
             url={oldUrl}
+            regionLabel="Old version pages"
             theme={theme}
             highlights={oldHighlights}
             focusPage={activeChange ? activeChange.oldPage : null}
@@ -129,6 +130,7 @@ export default function PdfCompare({
           <div className="ptk-compare-pane-title">{newTitle}</div>
           <PdfViewer
             url={newUrl}
+            regionLabel="New version pages"
             theme={theme}
             highlights={newHighlights}
             focusPage={activeChange ? activeChange.newPage : null}

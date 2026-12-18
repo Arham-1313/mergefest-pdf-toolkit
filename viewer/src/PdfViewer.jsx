@@ -30,6 +30,22 @@ const FALLBACK_VIEW_HEIGHT = 800;
 // room on top of that to be readable.
 const COMPACT_BELOW = 400;
 const COMPACT_WITH_TITLE_BELOW = 520;
+// Text layers are built for this many pages either side of the ones on
+// screen. Text is cheap next to a canvas, and it lets a screen reader read on
+// past the pages that are drawn.
+const TEXT_PAGES_AROUND = 3;
+
+/** The pages whose text is loaded: from..to, plus a page that has focus. */
+export function textWindow(nearby, pageCount, focused) {
+  if (!nearby.length) return { from: 0, to: -1, focused };
+  return {
+    from: Math.max(1, nearby[0] - TEXT_PAGES_AROUND),
+    to: Math.min(pageCount, nearby[nearby.length - 1] + TEXT_PAGES_AROUND),
+    focused,
+  };
+}
+
+const pagesLabel = (count) => `${count} ${count === 1 ? "page" : "pages"}`;
 
 export default function PdfViewer(props) {
   // A new URL starts again from scratch: zoom, page and scroll position.
@@ -52,6 +68,7 @@ function Viewer({
   theme = "auto",
   className,
   style,
+  regionLabel = "Pages",
 }) {
   const { pdf, error } = useDocument(url);
   const pageSizes = usePageSizes(pdf);
@@ -72,6 +89,16 @@ function Viewer({
   const firstPage = useRef(initialPage);
   const alignInitialPage = useRef(initialPage > 1);
   const committed = useRef(null);
+  // The page that has keyboard or screen reader focus keeps its text loaded.
+  const [focusedPage, setFocusedPage] = useState(null);
+
+  // What the polite live region says. `count` makes the same words count as
+  // a change, so "Page 2 of 5" is read again after going away and back.
+  const [announcement, setAnnouncement] = useState({ text: "", count: 0 });
+  const announce = useCallback(
+    (text) => setAnnouncement((previous) => ({ text, count: previous.count + 1 })),
+    [],
+  );
 
   const [fullscreen, setFullscreen] = useState(false);
   const canFullscreen = typeof document !== "undefined" && Boolean(document.fullscreenEnabled);
@@ -121,11 +148,12 @@ function Viewer({
     [onPageChange],
   );
 
-  function scrollToPage(number) {
+  function scrollToPage(number, { say = false } = {}) {
     alignInitialPage.current = false;
     const el = scrollRef.current;
     if (!el || !layout.length) return;
     const target = Math.min(Math.max(number, 1), layout.length);
+    if (say) announce(`Page ${target} of ${layout.length}`);
     el.scrollTop = layout[target - 1].top - PAGE_GAP;
     if (committed.current) {
       Object.assign(committed.current, readScroll(el), { anchor: null });
@@ -157,7 +185,24 @@ function Viewer({
     // scroll event is still queued. Read it before React changes the layout.
     if (scrollRef.current) recordScroll(scrollRef.current);
     const origin = zoom?.origin ?? activeScale;
-    setZoom({ origin, scale: zoomStep(activeScale, next, origin) });
+    const scale = zoomStep(activeScale, next, origin);
+    setZoom({ origin, scale });
+    announce(`Zoom ${Math.round(scale * 100)}%`);
+  }
+
+  // Said once the document has loaded: its title, if it has one, and its length.
+  const pageCount = layout.length;
+  const announcedLoad = useRef(false);
+  useEffect(() => {
+    if (announcedLoad.current || !pageCount) return;
+    announcedLoad.current = true;
+    announce(shownTitle ? `${shownTitle}, ${pagesLabel(pageCount)}` : pagesLabel(pageCount));
+  }, [pageCount, shownTitle, announce]);
+
+  // A "Go to page" placeholder: show that page, then carry on reading from it.
+  function goToPage(number) {
+    scrollToPage(number);
+    setFocusedPage(number);
   }
 
   function handleFitPage() {
@@ -229,10 +274,16 @@ function Viewer({
   } else if (layout.length === 0) {
     content = <div className="ptk-message">Loading…</div>;
   } else {
+    const loaded = textWindow(nearby, layout.length, focusedPage);
     content = (
       <div className="ptk-pages" style={{ paddingTop: PAGE_GAP }}>
         {layout.map((box, i) => {
           const isVisible = nearby.includes(i + 1);
+          const number = i + 1;
+          const hasText =
+            (number >= loaded.from && number <= loaded.to) || number === loaded.focused;
+          // Only the pages right next to the loaded ones need a way in.
+          const isEdge = number === loaded.from - 1 || number === loaded.to + 1;
           const pageLeft = Math.max(0, Math.floor((contentWidth - box.width) / 2));
           const tile = isVisible
             ? visiblePageRect(
@@ -244,11 +295,16 @@ function Viewer({
             <PdfPage
               key={i + 1}
               pdf={pdf}
-              number={i + 1}
+              number={number}
+              pageCount={layout.length}
               width={box.width}
               height={box.height}
               scale={activeScale}
               visible={isVisible}
+              textVisible={hasText}
+              placeholder={hasText ? null : isEdge ? "button" : "plain"}
+              onGoToPage={goToPage}
+              onFocusPage={setFocusedPage}
               tile={tile}
               highlights={highlights.filter((h) => h.page === i + 1)}
               style={{ marginBottom: PAGE_GAP }}
@@ -278,8 +334,8 @@ function Viewer({
         fullscreen={fullscreen}
         canFullscreen={canFullscreen}
         fileName={fileName}
-        onPrevious={() => scrollToPage(page - 1)}
-        onNext={() => scrollToPage(page + 1)}
+        onPrevious={() => scrollToPage(page - 1, { say: true })}
+        onNext={() => scrollToPage(page + 1, { say: true })}
         onZoomIn={() => handleZoom(zoomIn(activeScale))}
         onZoomOut={() => handleZoom(zoomOut(activeScale))}
         onFitPage={handleFitPage}
@@ -290,8 +346,17 @@ function Viewer({
         ref={scrollRef}
         onScroll={(event) => recordScroll(event.currentTarget)}
         style={{ overflowAnchor: "none" }}
+        // Focusable so the pages can be scrolled with the arrow keys.
+        tabIndex={0}
+        role="region"
+        aria-label={regionLabel}
       >
         {content}
+      </div>
+      <div className="ptk-visually-hidden" role="status">
+        {announcement.text}
+        {/* Alternating this makes a repeat of the same words a change. */}
+        {announcement.count % 2 ? "\u00a0" : ""}
       </div>
     </div>
   );

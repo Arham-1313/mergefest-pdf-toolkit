@@ -69,5 +69,10 @@ export function renderTextLayer({ textContentSource, container, viewport }) {
       cancelled = true;
       if (layer) layer.cancel();
     },
+    // One span per text item, in the same order as the items, so the spans
+    // can be moved into reading order afterwards (see structure.js).
+    get textDivs() {
+      return layer ? layer.textDivs : [];
+    },
   };
 }

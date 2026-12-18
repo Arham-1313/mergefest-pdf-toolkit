@@ -7,7 +7,19 @@ export function fakePdf(sizes, { info = {}, xmp = null } = {}) {
   const pages = sizes.map(({ width, height, text = "" }) => ({
     getViewport: ({ scale }) => ({ width: width * scale, height: height * scale }),
     render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
-    streamTextContent: vi.fn(() => text),
+    // One text item for the page's text, or none for a scanned page.
+    getTextContent: vi.fn(async () => ({
+      items: text
+        ? [
+            {
+              str: text,
+              transform: [10, 0, 0, 10, 50, 700],
+              width: 10 * text.length,
+              hasEOL: false,
+            },
+          ]
+        : [],
+    })),
   }));
   return {
     numPages: pages.length,

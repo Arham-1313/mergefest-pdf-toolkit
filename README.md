@@ -60,6 +60,30 @@ A document's PDF is deleted from storage when the document is deleted, or when i
 
 Scanned notices are read with OCR if Tesseract and the optional `ocr` packages are installed (see CONTRIBUTING.md); otherwise their pages stay without text. Each page is read on its own, and the admin shows for each page whether its text came from the PDF or from OCR, or why it's missing. The "Pages without text" filter lists documents where only some pages have no text.
 
+### Background extraction with Celery
+
+Text extraction runs synchronously during the request or management command when `PDF_TOOLKIT_USE_CELERY` is `False` or unset. To offload extraction to Celery:
+
+```sh
+pip install "django-pdf-toolkit[celery] @ git+https://github.com/IMGIITRoorkee/mergefest-pdf-toolkit#subdirectory=backend"
+```
+
+```python
+# settings.py
+PDF_TOOLKIT_USE_CELERY = True
+```
+
+Your project's Celery app must have a configured broker, a running worker, and discover `pdf_toolkit.tasks` (`autodiscover_tasks()` handles this when `pdf_toolkit` is in `INSTALLED_APPS`):
+
+```python
+# In your Django project's celery.py
+app.autodiscover_tasks()
+```
+
+In the Django admin, each document's extraction status is shown as **Waiting**, **Being read**, **Done**, or **Failed**. If a worker dies and leaves a document stuck in **Being read**, select it and run the **Extract the text again** admin action.
+
+If `PDF_TOOLKIT_USE_CELERY = True` is set without `celery` installed, Django's system check (`pdf_toolkit.E001`) fails at startup (and scheduling extraction raises `ImproperlyConfigured` if checks are bypassed). If dispatching the task fails (for example, if the broker is unreachable), the error is raised on transaction commit and the document remains in **Waiting**.
+
 ## Using the viewer
 
 Needs React 16.8+. It isn't on npm yet: run `npm ci && npm run build` in `viewer/`, then `npm install path/to/viewer` in your app.
@@ -96,6 +120,18 @@ setWorkerSrc(workerSrc);
 `fileName` sets the downloaded file's name (ending in `.pdf`). Browsers ignore this for files served from another domain.
 
 `PdfThumbnail` loads the server preview when it scrolls near the screen. If no preview URL is provided or its image fails to load, it falls back to rendering the PDF in the browser.
+
+#### Screen readers and the keyboard
+
+`PdfViewer` can be read with a screen reader, from opening a notice to finding a row in its table:
+
+- When a notice opens, it says its title and how many pages it has. Previous and Next say "Page 4 of 12", and zoom says the new zoom level. Focus stays on the button you pressed, even on the last page or at the biggest zoom.
+- Each page is a group called "Page 2 of 12". Its text is read in order, with headings, lists and tables. Tagged PDFs say what these are themselves; for other PDFs they're worked out from where the text is on the page, and text that isn't clearly a table is left as text. Two-column notices are read one column at a time.
+- Text is loaded for the pages on screen and three more either side, so you can read on past the pages that are drawn. The page just past those has a "Go to page" button.
+- A scanned page with no text says "scanned image, no text to read".
+- The pages can be reached with Tab and scrolled with the arrow keys.
+
+`npm run test:a11y` in `viewer/` runs axe and the keyboard checks on the demo in Chromium (with Playwright). CI runs it too.
 
 ### Webpack 4 and React 16.8
 

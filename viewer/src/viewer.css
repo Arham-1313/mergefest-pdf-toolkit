@@ -115,6 +115,18 @@
   cursor: pointer;
 }
 
+.ptk-button:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--ptk-button-hover);
+}
+
+/* Toolbar buttons that can't be used right now keep focus (see Toolbar.jsx),
+   so they use aria-disabled and look the same as disabled ones. */
+.ptk-button:disabled,
+.ptk-button[aria-disabled="true"] {
+  opacity: var(--ptk-disabled-opacity);
+  cursor: default;
+}
+
 .ptk-icon {
   display: block;
   flex: none;
@@ -387,6 +399,53 @@
 
 .ptk-page .textLayer {
   z-index: 1;
+}
+
+/* The text layer's spans are moved into elements that say what they are
+   (headings, list items, table cells), in reading order. pdf.js only sizes
+   spans that are direct children of .textLayer, so the wrappers stay out of
+   the way and their spans get the same sizing. */
+.ptk-page .textLayer > .ptk-block {
+  z-index: auto;
+  font-size: inherit;
+  transform: none;
+}
+
+.ptk-page .textLayer .ptk-block span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.ptk-scroll:focus-visible,
+.ptk-page:focus-visible {
+  outline: 2px solid var(--ptk-focus, #0969da);
+  outline-offset: -2px;
+}
+
+/* "Go to page N" on a page whose text isn't loaded yet. */
+.ptk-goto {
+  position: absolute;
+  top: 24px;
+  left: 50%;
+  z-index: 2;
+  transform: translateX(-50%);
+  border-color: var(--ptk-border);
+  background: var(--ptk-toolbar-background);
+  font-size: 14px;
+}
+
+/* Read out by screen readers, but not shown. */
+.ptk-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .ptk-page-error {
