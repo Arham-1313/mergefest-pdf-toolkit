@@ -42,6 +42,7 @@ export default function Toolbar({
   onNext,
   onZoomIn,
   onZoomOut,
+  onFitPage,
   onToggleFullscreen,
 }) {
   const ready = pageCount > 0;
@@ -99,6 +100,16 @@ export default function Toolbar({
         title="Zoom in"
       >
         +
+      </button>
+      <button
+        type="button"
+        className="ptk-button ptk-fit-page"
+        onClick={onFitPage}
+        disabled={!ready}
+        aria-label="Fit page"
+        title="Fit page"
+      >
+        {compact ? "Fit" : "Fit Page"}
       </button>
 
       {canFullscreen && (

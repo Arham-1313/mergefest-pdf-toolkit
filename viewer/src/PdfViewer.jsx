@@ -4,6 +4,7 @@ import {
   captureAnchor,
   contentSize,
   currentPage,
+  fitPage,
   fitWidth,
   layoutPages,
   PAGE_GAP,
@@ -154,6 +155,20 @@ function Viewer({
     setZoom({ origin, scale: zoomStep(activeScale, next, origin) });
   }
 
+  function handleFitPage() {
+    const el = scrollRef.current;
+    if (!el || !pageSizes?.length || !activeScale) return;
+
+    // Read the latest scroll position so Fit Page uses the page actually in view.
+    recordScroll(el);
+    const visiblePage = currentPage(layout, el.scrollTop, viewHeight);
+    const size = pageSizes[visiblePage - 1];
+    if (!size) return;
+
+    const scale = fitPage(size.width, size.height, viewWidth, viewHeight);
+    setZoom({ origin: scale, scale });
+  }
+
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el || !layout.length) return;
@@ -226,7 +241,6 @@ function Viewer({
     <div
       ref={viewerRef}
       className={className ? `ptk-viewer ${className}` : "ptk-viewer"}
-
       data-theme={theme}
       style={style}
       role={shownTitle ? "region" : undefined}
@@ -246,6 +260,7 @@ function Viewer({
         onNext={() => scrollToPage(page + 1)}
         onZoomIn={() => handleZoom(zoomIn(activeScale))}
         onZoomOut={() => handleZoom(zoomOut(activeScale))}
+        onFitPage={handleFitPage}
         onToggleFullscreen={toggleFullscreen}
       />
       <div
