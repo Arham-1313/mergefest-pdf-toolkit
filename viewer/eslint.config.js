@@ -20,7 +20,13 @@ export default [
     },
   },
   {
-    files: ["*.config.js", "demo/vite.config.js", "compat/webpack.config.js", "scripts/*.js"],
+    files: [
+      "*.config.js",
+      "demo/vite.config.js",
+      "compat/webpack.config.js",
+      "scripts/*.js",
+      "e2e/*.js",
+    ],
     languageOptions: { globals: { ...globals.node } },
   },
 ];

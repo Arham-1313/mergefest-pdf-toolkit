@@ -36,6 +36,9 @@ INSTALLED_APPS = [
 # Only logged-in users can use the API. Off by default.
 PDF_TOOLKIT_LOGIN_REQUIRED = True
 
+# The largest PDF the admin and add_pdfs accept, in MB. 25 by default.
+PDF_TOOLKIT_MAX_UPLOAD_MB = 25
+
 # urls.py
 urlpatterns = [
     # ...
@@ -43,16 +46,43 @@ urlpatterns = [
 ]
 ```
 
-Run `python manage.py migrate`, then add PDFs in the Django admin or with `python manage.py add_pdfs notice.pdf`. The text is extracted when a PDF is added. After changing the extraction code, run `python manage.py reindex`.
+Run `python manage.py migrate`, then add PDFs in the Django admin or with `python manage.py add_pdfs notice.pdf`. The text and a small first-page thumbnail are generated when a PDF is added. After changing the extraction code, run `python manage.py reindex` to rebuild both.
+
+A document's PDF is deleted from storage when the document is deleted, or when its file is replaced, once the database transaction commits and only if no other document uses the same file. `python manage.py unused_pdfs` lists PDFs under `pdf_toolkit/` that no document uses, such as ones left behind before this was added, and deletes them with `--delete`. Other files there, like thumbnails, are never listed or deleted. It leaves out files changed in the last hour, which may still be uploading; change that with `--min-age MINUTES`.
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET documents/` | The newest documents, 50 per page. Add `?page=2` for older ones: `{"count", "next", "previous", "results": [...]}` |
+| `GET documents/` | The newest documents, 50 per page. Add `?page=2` for older ones: `{"count", "next", "previous", "results": [{"id", "title", "uploadedAt", "pageCount", "fileUrl", "thumbnailUrl"}]}`; `thumbnailUrl` is `null` when no preview could be generated |
 | `GET documents/<id>/` | One document |
 | `GET documents/<id>/file/` | The PDF itself |
+| `GET documents/<id>/thumbnail/` | The first page as a small JPEG, when available |
 | `GET search/?q=fee` | Pages containing the words, newest first: `{"query", "results": [{"document", "page", "snippet"}]}`. Optional `from` and `to` (`YYYY-MM-DD`, Indian time, both included) filter by date: a document's upload date, or the date a registered model gives. Results from registered models have `"object"` instead of `"document"` (see below) |
 
 Scanned notices are read with OCR if Tesseract and the optional `ocr` packages are installed (see CONTRIBUTING.md); otherwise their pages stay without text. Each page is read on its own, and the admin shows for each page whether its text came from the PDF or from OCR, or why it's missing. The "Pages without text" filter lists documents where only some pages have no text.
+
+### Background extraction with Celery
+
+Text extraction runs synchronously during the request or management command when `PDF_TOOLKIT_USE_CELERY` is `False` or unset. To offload extraction to Celery:
+
+```sh
+pip install "django-pdf-toolkit[celery] @ git+https://github.com/IMGIITRoorkee/mergefest-pdf-toolkit#subdirectory=backend"
+```
+
+```python
+# settings.py
+PDF_TOOLKIT_USE_CELERY = True
+```
+
+Your project's Celery app must have a configured broker, a running worker, and discover `pdf_toolkit.tasks` (`autodiscover_tasks()` handles this when `pdf_toolkit` is in `INSTALLED_APPS`):
+
+```python
+# In your Django project's celery.py
+app.autodiscover_tasks()
+```
+
+In the Django admin, each document's extraction status is shown as **Waiting**, **Being read**, **Done**, or **Failed**. If a worker dies and leaves a document stuck in **Being read**, select it and run the **Extract the text again** admin action.
+
+If `PDF_TOOLKIT_USE_CELERY = True` is set without `celery` installed, Django's system check (`pdf_toolkit.E001`) fails at startup (and scheduling extraction raises `ImproperlyConfigured` if checks are bypassed). If dispatching the task fails (for example, if the broker is unreachable), the error is raised on transaction commit and the document remains in **Waiting**.
 
 ### Searching PDFs your app already stores
 
@@ -126,17 +156,36 @@ setWorkerSrc(workerSrc);
   <PdfViewer url="/api/pdf/documents/12/file/" initialPage={2} onPageChange={(page) => {}} />
 </div>
 
-<PdfThumbnail url="/api/pdf/documents/12/file/" width={120} />
+// document is one item from GET /api/pdf/documents/.
+<PdfThumbnail
+  url={document.fileUrl}
+  thumbnailUrl={document.thumbnailUrl}
+  width={120}
+/>
 ```
 
 | Component | Props |
 | --- | --- |
 | `PdfViewer` | `url` (required), `title`, `fileName` (suggested download name), `initialPage` (default 1), `onPageChange(page)`, `className`, `style` |
-| `PdfThumbnail` | `url` (required), `page` (default 1), `width` in pixels (default 120), `className` |
+| `PdfThumbnail` | `url` (required PDF fallback), `thumbnailUrl` (optional first-page server preview), `page` (default 1), `width` in pixels (default 120), `className` |
 
-`title` shows the notice's title in the toolbar, and names the viewer for screen readers. Pass `title={true}` to use the title stored in the PDF instead; if it has none, nothing is shown. Long titles are cut off with "…", with the full title on hover.
+`title` shows the notice's title in the toolbar and names the viewer for screen readers. Pass `title={true}` to use the title stored in the PDF instead; if it has none, nothing is shown. Long titles are cut off with "…", with the full title on hover.
 
-`fileName` sets the downloaded file's name (ending in `.pdf`). Browsers ignore this for files served from another domain. `PdfThumbnail` only downloads the PDF when it scrolls near the screen.
+`fileName` sets the downloaded file's name (ending in `.pdf`). Browsers ignore this for files served from another domain.
+
+`PdfThumbnail` loads the server preview when it scrolls near the screen. If no preview URL is provided or its image fails to load, it falls back to rendering the PDF in the browser.
+
+#### Screen readers and the keyboard
+
+`PdfViewer` can be read with a screen reader, from opening a notice to finding a row in its table:
+
+- When a notice opens, it says its title and how many pages it has. Previous and Next say "Page 4 of 12", and zoom says the new zoom level. Focus stays on the button you pressed, even on the last page or at the biggest zoom.
+- Each page is a group called "Page 2 of 12". Its text is read in order, with headings, lists and tables. Tagged PDFs say what these are themselves; for other PDFs they're worked out from where the text is on the page, and text that isn't clearly a table is left as text. Two-column notices are read one column at a time.
+- Text is loaded for the pages on screen and three more either side, so you can read on past the pages that are drawn. The page just past those has a "Go to page" button.
+- A scanned page with no text says "scanned image, no text to read".
+- The pages can be reached with Tab and scrolled with the arrow keys.
+
+`npm run test:a11y` in `viewer/` runs axe and the keyboard checks on the demo in Chromium (with Playwright). CI runs it too.
 
 ### Webpack 4 and React 16.8
 

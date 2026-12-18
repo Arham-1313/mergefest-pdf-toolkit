@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 
-import { PdfThumbnail, PdfViewer } from "../src/index.js";
+import { PdfCompare, PdfThumbnail, PdfViewer } from "../src/index.js";
 import { loadNotices, noticeHash, readNoticeHash, searchNotices } from "./notices.js";
 import { highlight } from "./highlight.jsx";
 
@@ -12,10 +12,23 @@ function formatDate(value) {
   });
 }
 
+// Must match the breakpoint in demo.css.
+function isNarrow() {
+  return window.matchMedia?.("(max-width: 767px)").matches ?? false;
+}
+
+function hasNoticeHash() {
+  return new URLSearchParams(window.location.hash.slice(1)).has("notice");
+}
+
 export default function App() {
   const [notices, setNotices] = useState(null);
+  const [comparePairs, setComparePairs] = useState([]);
   const [searchable, setSearchable] = useState(false);
   const [open, setOpen] = useState(null);
+  const [compare, setCompare] = useState(null);
+  const [pickOld, setPickOld] = useState("");
+  const [pickNew, setPickNew] = useState("");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState(null);
   const [searchError, setSearchError] = useState(null);
@@ -25,12 +38,18 @@ export default function App() {
   const [dates, setDates] = useState({ from: "", to: "" });
   // Only the answer to the latest search is shown.
   const latestSearch = useRef(0);
+  // Only matters on narrow screens, where the list and the viewer take turns.
+  const [viewing, setViewing] = useState(hasNoticeHash);
 
   useEffect(() => {
     loadNotices().then((loaded) => {
       setNotices(loaded.notices);
       setSearchable(loaded.searchable);
     });
+    fetch("/compare/manifest.json")
+      .then((res) => (res.ok ? res.json() : []))
+      .then((pairs) => setComparePairs(pairs))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -42,6 +61,13 @@ export default function App() {
       const { signal } = (pending = new AbortController());
       const hash = window.location.hash;
       const previousNavigation = navigation.current;
+      const linked = hasNoticeHash();
+      // A phone starts on the list, so don't put the default notice in the URL.
+      const showList = !linked && isNarrow();
+      if (showList) {
+        setViewing(false);
+        if (navigation.current) return;
+      }
       const selection = await readNoticeHash(hash, notices, searchable, signal);
       if (
         signal.aborted ||
@@ -50,12 +76,13 @@ export default function App() {
       )
         return;
 
-      if (selection) {
+      if (selection && !showList) {
         const nextHash = noticeHash(selection.notice, selection.page);
         if (nextHash !== hash) window.history.replaceState(window.history.state, "", nextHash);
         activeHash.current = nextHash;
       }
       setOpen(selection && { ...selection, navigation: ++navigation.current });
+      setViewing(linked);
     }
 
     restoreNotice();
@@ -68,8 +95,9 @@ export default function App() {
 
   function openNotice(notice, page) {
     const hash = noticeHash(notice, page);
+    setViewing(true);
     if (hash === window.location.hash && hash === activeHash.current) return;
-    if (hash !== window.location.hash) window.history.pushState(null, "", hash);
+    if (hash !== window.location.hash) window.history.pushState({ fromList: true }, "", hash);
     activeHash.current = hash;
     setOpen({ notice, page, navigation: ++navigation.current });
   }
@@ -82,6 +110,22 @@ export default function App() {
     // Keep the current link shareable without adding a Back entry per page scrolled.
     window.history.replaceState(window.history.state, "", hash);
     activeHash.current = hash;
+  }
+
+  function backToList() {
+    if (compare) {
+      setCompare(null);
+      setViewing(false);
+      return;
+    }
+    if (window.history.state?.fromList) {
+      window.history.back();
+      return;
+    }
+    // Opened from a shared link, so there is no list entry to go back to.
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    activeHash.current = null;
+    setViewing(false);
   }
 
   async function runSearch(range) {
@@ -125,7 +169,7 @@ export default function App() {
   }
 
   return (
-    <div className="demo">
+    <div className={viewing ? "demo viewing" : "demo"}>
       <aside className="demo-sidebar">
         <h1>Notices</h1>
 
@@ -198,9 +242,16 @@ export default function App() {
                     className={
                       open && open.notice.id === notice.id ? "demo-notice selected" : "demo-notice"
                     }
-                    onClick={() => openNotice(notice, 1)}
+                    onClick={() => {
+                      setCompare(null);
+                      openNotice(notice, 1);
+                    }}
                   >
-                    <PdfThumbnail url={notice.fileUrl} width={56} />
+                    <PdfThumbnail
+                      url={notice.fileUrl}
+                      thumbnailUrl={notice.thumbnailUrl}
+                      width={56}
+                    />
                     <span>
                       <strong>{notice.title}</strong>
                       <span className="demo-meta">
@@ -213,10 +264,98 @@ export default function App() {
               ))}
           </ul>
         )}
+
+        {comparePairs.length > 0 && (
+          <>
+            <h2 style={{ fontSize: 15, margin: "18px 0 8px" }}>Compare versions</h2>
+            <ul className="demo-list">
+              {comparePairs.map((pair) => (
+                <li key={pair.id}>
+                  <button
+                    type="button"
+                    className={
+                      compare && compare.id === pair.id ? "demo-notice selected" : "demo-notice"
+                    }
+                    onClick={() => {
+                      setCompare(pair);
+                      setViewing(true);
+                    }}
+                  >
+                    <span>
+                      <strong>{pair.label}</strong>
+                      <span className="demo-meta">
+                        {pair.expectedChanges} expected change
+                        {pair.expectedChanges === 1 ? "" : "s"}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+
+        {notices && notices.length >= 2 && (
+          <div style={{ marginTop: 16 }}>
+            <h2 style={{ fontSize: 15, margin: "0 0 8px" }}>Compare any two</h2>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <select
+                aria-label="Old notice"
+                value={pickOld}
+                onChange={(e) => setPickOld(e.target.value)}
+              >
+                <option value="">Select old notice…</option>
+                {notices.map((n) => (
+                  <option key={n.id} value={n.fileUrl}>
+                    {n.title}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="New notice"
+                value={pickNew}
+                onChange={(e) => setPickNew(e.target.value)}
+              >
+                <option value="">Select new notice…</option>
+                {notices.map((n) => (
+                  <option key={n.id} value={n.fileUrl}>
+                    {n.title}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={!pickOld || !pickNew}
+                onClick={() => {
+                  setCompare({
+                    id: `custom-${pickOld}-${pickNew}`,
+                    label: "Custom comparison",
+                    oldFile: pickOld.replace(/^\/+/, ""),
+                    newFile: pickNew.replace(/^\/+/, ""),
+                  });
+                  setViewing(true);
+                }}
+              >
+                Compare
+              </button>
+            </div>
+          </div>
+        )}
       </aside>
 
       <main className="demo-main">
-        {open ? (
+        <button type="button" className="demo-link demo-back" onClick={backToList}>
+          ← Back
+        </button>
+        {compare ? (
+          <PdfCompare
+            key={compare.id}
+            oldUrl={`/${compare.oldFile}`}
+            newUrl={`/${compare.newFile}`}
+            oldTitle={`${compare.label} — Old`}
+            newTitle={`${compare.label} — New`}
+          />
+        ) : open ? (
           <PdfViewer
             key={open.navigation}
             url={open.notice.fileUrl}

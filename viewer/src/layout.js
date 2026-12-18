@@ -31,22 +31,51 @@ export function currentPage(layout, scrollTop, viewHeight) {
   if (scrollTop + viewHeight >= last.top + last.height) return layout.length;
 
   const line = scrollTop + viewHeight / 3;
+  let low = 0;
+  let high = layout.length - 1;
   let page = 1;
-  layout.forEach((box, i) => {
-    if (box.top <= line) page = i + 1;
-  });
+
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (layout[mid].top <= line) {
+      page = mid + 1;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+
   return page;
 }
 
 // Pages on screen, plus a screen's worth above and below, so they're drawn
 // before the reader scrolls to them.
 export function pagesNear(layout, scrollTop, viewHeight) {
+  if (layout.length === 0) return [];
+
   const from = scrollTop - viewHeight;
   const to = scrollTop + 2 * viewHeight;
+
+  let low = 0;
+  let high = layout.length - 1;
+  let first = layout.length;
+
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const box = layout[mid];
+    if (box.top + box.height > from) {
+      first = mid;
+      high = mid - 1;
+    } else {
+      low = mid + 1;
+    }
+  }
+
   const pages = [];
-  layout.forEach((box, i) => {
-    if (box.top < to && box.top + box.height > from) pages.push(i + 1);
-  });
+  for (let i = first; i < layout.length; i += 1) {
+    if (layout[i].top >= to) break;
+    pages.push(i + 1);
+  }
   return pages;
 }
 

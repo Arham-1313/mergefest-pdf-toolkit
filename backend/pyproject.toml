@@ -11,10 +11,15 @@ requires-python = ">=3.10"
 dependencies = [
     # Omniport is on Django 4.1, so keep that working.
     "Django>=4.1",
+    "Pillow>=10",
     "pypdf>=4.0",
+    "pypdfium2>=4.30",
 ]
 
 [project.optional-dependencies]
+celery = [
+    "celery>=5.2",
+]
 ocr = [
     "pillow>=10.0",
     "pypdfium2>=4.0",

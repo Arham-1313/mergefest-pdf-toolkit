@@ -1,0 +1,37 @@
+[
+  {
+    "id": "date-change",
+    "label": "Changed deadline date",
+    "oldFile": "compare/date-change-old.pdf",
+    "newFile": "compare/date-change-new.pdf",
+    "expectedChanges": 1
+  },
+  {
+    "id": "table-row-change",
+    "label": "Changed table row",
+    "oldFile": "compare/table-row-change-old.pdf",
+    "newFile": "compare/table-row-change-new.pdf",
+    "expectedChanges": 1
+  },
+  {
+    "id": "removed-paragraph",
+    "label": "Removed paragraph",
+    "oldFile": "compare/removed-paragraph-old.pdf",
+    "newFile": "compare/removed-paragraph-new.pdf",
+    "expectedChanges": 1
+  },
+  {
+    "id": "moved-text",
+    "label": "Paragraph moved to next page (no real change)",
+    "oldFile": "compare/moved-text-old.pdf",
+    "newFile": "compare/moved-text-new.pdf",
+    "expectedChanges": 0
+  },
+  {
+    "id": "no-change",
+    "label": "Identical notices (no change)",
+    "oldFile": "compare/no-change-old.pdf",
+    "newFile": "compare/no-change-new.pdf",
+    "expectedChanges": 0
+  }
+]

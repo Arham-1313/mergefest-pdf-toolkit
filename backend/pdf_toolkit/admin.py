@@ -1,8 +1,10 @@
+from django import forms
 from django.contrib import admin, messages
 from django.db.models import Count, Exists, OuterRef, Q
 
-from .extraction import index_document
+from .extraction import schedule_extraction, use_celery
 from .models import Document, IndexedFile, Page
+from .validators import validate_pdf_upload
 
 
 class ExtractionFailedFilter(admin.SimpleListFilter):
@@ -64,12 +66,47 @@ class PageInline(admin.TabularInline):
         return False
 
 
+class DocumentAdminForm(forms.ModelForm):
+    class Meta:
+        model = Document
+        fields = ["title", "file"]
+
+    def clean_file(self):
+        file = self.cleaned_data["file"]
+        # Only check a newly uploaded file, so a document that's already over
+        # the limit can still have its title edited.
+        if "file" in self.changed_data:
+            validate_pdf_upload(file)
+        return file
+
+
 @admin.register(Document)
 class DocumentAdmin(admin.ModelAdmin):
-    list_display = ["title", "page_count", "pages_missing", "uploaded_at", "has_text"]
-    list_filter = [ExtractionFailedFilter, NoTextFilter, SomePagesMissingFilter]
+    form = DocumentAdminForm
+    list_display = [
+        "title",
+        "extraction_status",
+        "page_count",
+        "pages_missing",
+        "uploaded_at",
+        "has_text",
+    ]
+    list_filter = [
+        "extraction_status",
+        ExtractionFailedFilter,
+        NoTextFilter,
+        SomePagesMissingFilter,
+    ]
     search_fields = ["title"]
-    readonly_fields = ["page_count", "uploaded_at", "indexed_at", "index_error", "file_sha256"]
+    readonly_fields = [
+        "extraction_status",
+        "extraction_version",
+        "page_count",
+        "uploaded_at",
+        "indexed_at",
+        "index_error",
+        "file_sha256",
+    ]
     inlines = [PageInline]
     actions = ["reindex"]
 
@@ -88,7 +125,14 @@ class DocumentAdmin(admin.ModelAdmin):
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
         if "file" in form.changed_data:
-            if not index_document(obj):
+            result = schedule_extraction(obj)
+            if result is None:
+                self.message_user(
+                    request,
+                    "Saved. Text extraction is running in the background.",
+                    messages.INFO,
+                )
+            elif not result:
                 self.message_user(
                     request,
                     f"Saved, but the text couldn't be read: {obj.index_error}",
@@ -106,7 +150,19 @@ class DocumentAdmin(admin.ModelAdmin):
 
     @admin.action(description="Extract the text again")
     def reindex(self, request, queryset):
-        failed = [doc.title for doc in queryset if not index_document(doc)]
+        if use_celery():
+            count = 0
+            for doc in queryset:
+                schedule_extraction(doc)
+                count += 1
+            self.message_user(
+                request,
+                f"Queued text extraction for {count} document(s).",
+                messages.INFO,
+            )
+            return
+
+        failed = [doc.title for doc in queryset if not schedule_extraction(doc)]
         if failed:
             self.message_user(request, f"Failed: {', '.join(failed)}", messages.WARNING)
         else:

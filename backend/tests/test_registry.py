@@ -67,13 +67,40 @@ def test_saving_a_notice_indexes_its_pdf_where_it_is(saved):
 
 
 @pytest.mark.django_db
-def test_saving_again_with_the_same_file_doesnt_read_it_again(saved):
+def test_saving_again_with_the_same_file_doesnt_extract_it_again(saved):
     exam = notice(saved)
     with mock.patch("pdf_toolkit.extraction._extract") as extract:
         exam.subject = "Exam schedule (revised)"
         saved(exam)
     extract.assert_not_called()
     assert IndexedFile.objects.get(object_id=exam.pk).page_count == 2
+
+
+@pytest.mark.django_db
+def test_a_file_replaced_under_the_same_name_is_indexed_again(saved, client):
+    # Storage that overwrites files (S3 does by default) keeps the name when the content
+    # changes. The new text must be found, and the old text must not.
+    exam = notice(saved)
+    name = exam.attachment.name
+    indexed = IndexedFile.objects.get(object_id=exam.pk)
+    old_hash = indexed.file_sha256
+    assert len(old_hash) == 64
+
+    storage = exam.attachment.storage
+    storage.delete(name)
+    with storage.open(name, "wb") as f:
+        f.write((SAMPLES / FEE).read_bytes())
+    assert exam.attachment.name == name
+
+    exam.subject = "Hostel fee (replaced file, same name)"
+    saved(exam)
+
+    indexed.refresh_from_db()
+    assert indexed.file_name == name
+    assert indexed.file_sha256 != old_hash
+    assert indexed.page_count == 1
+    assert search(client, "mess advance")[0]["object"]["id"] == exam.pk
+    assert search(client, "Forenoon") == []
 
 
 @pytest.mark.django_db

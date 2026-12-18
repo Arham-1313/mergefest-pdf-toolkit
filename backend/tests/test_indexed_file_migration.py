@@ -6,8 +6,8 @@ from django.db.migrations.executor import MigrationExecutor
 
 from pdf_toolkit.search import search_pages
 
-BEFORE = [("pdf_toolkit", "0002_page_source")]
-AFTER = [("pdf_toolkit", "0003_indexed_file")]
+BEFORE = [("pdf_toolkit", "0005_populate_extraction_status")]
+AFTER = [("pdf_toolkit", "0006_indexed_file")]
 
 
 def migrate(targets):

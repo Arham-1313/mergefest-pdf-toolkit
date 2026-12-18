@@ -105,4 +105,24 @@ describe("pdfjs lazy loader", () => {
 
     expect(innerDestroy).toHaveBeenCalledTimes(1);
   });
+
+  it("passes download progress on, and stops once destroyed", async () => {
+    const task = { promise: new Promise(() => {}), destroy: vi.fn() };
+    vi.doMock("pdfjs-dist", () => ({
+      GlobalWorkerOptions: {},
+      getDocument: () => task,
+      TextLayer: vi.fn(),
+    }));
+    const { loadDocument } = await import("../src/pdfjs.js");
+    const onProgress = vi.fn();
+
+    const loading = loadDocument("/notice.pdf", { onProgress });
+    await vi.waitFor(() => expect(task.onProgress).toBeTypeOf("function"));
+    task.onProgress({ loaded: 50, total: 100 });
+    loading.destroy();
+    task.onProgress({ loaded: 80, total: 100 });
+
+    expect(onProgress).toHaveBeenCalledTimes(1);
+    expect(onProgress).toHaveBeenCalledWith({ loaded: 50, total: 100 });
+  });
 });

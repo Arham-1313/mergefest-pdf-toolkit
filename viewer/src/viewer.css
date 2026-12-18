@@ -1,12 +1,17 @@
 @import "pdfjs-dist/web/pdf_viewer.css";
 
 .ptk-viewer {
+  container-type: inline-size;
+  container-name: ptk-viewer;
   --ptk-background: #e4e6ea;
   --ptk-toolbar-background: #ffffff;
   --ptk-text: #1f2328;
   --ptk-muted-text: #59636e;
   --ptk-border: #d1d9e0;
   --ptk-button-hover: #eff2f5;
+  --ptk-button-disabled-background: #f6f8fa;
+  --ptk-button-disabled-text: #78828d;
+  --ptk-accent: #176b45;
   --ptk-page-background: #ffffff;
   --ptk-page-shadow: 0 1px 3px rgba(31, 35, 40, 0.25);
   --ptk-disabled-opacity: 0.4;
@@ -33,6 +38,9 @@
   --ptk-muted-text: #8b949e;
   --ptk-border: #30363d;
   --ptk-button-hover: #21262d;
+  --ptk-button-disabled-background: #21262d;
+  --ptk-button-disabled-text: #8b949e;
+  --ptk-accent: #23875a;
   --ptk-page-background: #ffffff;
   --ptk-page-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
   --ptk-disabled-opacity: 0.3;
@@ -49,6 +57,9 @@
     --ptk-muted-text: #8b949e;
     --ptk-border: #30363d;
     --ptk-button-hover: #21262d;
+    --ptk-button-disabled-background: #21262d;
+    --ptk-button-disabled-text: #8b949e;
+    --ptk-accent: #23875a;
     --ptk-page-background: #ffffff;
     --ptk-page-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
     --ptk-disabled-opacity: 0.3;
@@ -60,42 +71,111 @@
 .ptk-toolbar {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
   gap: 4px;
   padding: 6px 8px;
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
   background: var(--ptk-toolbar-background);
   border-bottom: 1px solid var(--ptk-border);
+  overflow: visible;
+}
+
+.ptk-toolbar-group {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: max-content;
+  align-items: center;
+  gap: 4px;
+}
+
+.ptk-spacer {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .ptk-button {
   display: inline-flex;
+  box-sizing: border-box;
+  flex: none;
   align-items: center;
   justify-content: center;
-  min-width: 32px;
-  height: 32px;
-  padding: 0 8px;
-  border: 1px solid transparent;
+  min-width: 40px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--ptk-border);
   border-radius: 6px;
   background: none;
   color: inherit;
   font: inherit;
-  font-size: 18px;
   text-decoration: none;
   cursor: pointer;
 }
 
-.ptk-button:hover:not(:disabled) {
+.ptk-button:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--ptk-button-hover);
 }
 
-.ptk-button:disabled {
+/* Toolbar buttons that can't be used right now keep focus (see Toolbar.jsx),
+   so they use aria-disabled and look the same as disabled ones. */
+.ptk-button:disabled,
+.ptk-button[aria-disabled="true"] {
   opacity: var(--ptk-disabled-opacity);
   cursor: default;
 }
 
+.ptk-icon {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
 .ptk-download {
-  margin-left: 8px;
-  border-color: var(--ptk-border);
+  gap: 8px;
+  flex: 0 0 max-content;
+  width: max-content;
+  min-width: max-content;
+  padding: 0 12px;
+  border-color: var(--ptk-accent);
+  border-radius: 6px;
+  background: var(--ptk-accent);
+  color: #ffffff;
   font-size: 14px;
+  white-space: nowrap;
+}
+
+.ptk-button:disabled {
+  border-color: var(--ptk-border);
+  background: var(--ptk-button-disabled-background);
+  color: var(--ptk-button-disabled-text);
+  opacity: 0.7;
+  cursor: default;
+}
+
+.ptk-button:focus-visible {
+  outline: 2px solid var(--ptk-accent);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ptk-button:hover:not(:disabled) {
+    background: var(--ptk-button-hover);
+  }
+
+  .ptk-button.ptk-download:hover:not(:disabled) {
+    border-color: var(--ptk-accent);
+    background: var(--ptk-accent);
+  }
 }
 
 .ptk-page-number,
@@ -105,8 +185,163 @@
   font-variant-numeric: tabular-nums;
 }
 
-.ptk-spacer {
-  flex: 1;
+/* Keep the toolbar responsive to the viewer's width, even when the page is wide. */
+@container ptk-viewer (max-width: 768px) {
+  .ptk-toolbar {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    justify-content: space-between;
+    gap: 2px;
+    padding: 4px 6px;
+  }
+
+  .ptk-toolbar-group {
+    flex: 0 0 auto;
+    gap: 2px;
+    flex-wrap: nowrap;
+  }
+
+  .ptk-spacer {
+    flex: 1 1 0;
+  }
+
+  .ptk-button {
+    flex: 0 0 36px;
+    min-width: 36px;
+    width: 36px;
+    height: 40px;
+    padding: 0;
+  }
+
+  .ptk-page-number,
+  .ptk-zoom {
+    min-width: 38px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .ptk-icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .ptk-download {
+    flex: 0 0 max-content;
+    min-width: max-content;
+    width: max-content;
+    height: 40px;
+    gap: 4px;
+    padding: 0 8px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+}
+
+@container ptk-viewer (max-width: 520px) {
+  .ptk-toolbar {
+    flex-flow: row nowrap !important;
+    overflow-x: auto;
+    overflow-y: hidden;
+    justify-content: space-between;
+  }
+
+  .ptk-toolbar-group {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+  }
+
+  .ptk-spacer {
+    display: none;
+  }
+
+  .ptk-button {
+    flex-basis: 40px;
+    min-width: 40px;
+    width: 40px;
+    height: 40px;
+  }
+
+  .ptk-page-number {
+    min-width: 34px;
+    font-size: 12px;
+  }
+
+  .ptk-zoom {
+    min-width: 36px;
+    font-size: 12px;
+  }
+
+  .ptk-icon {
+    width: 17px;
+    height: 17px;
+  }
+
+  .ptk-download {
+    flex: 0 0 max-content;
+    min-width: max-content;
+    width: max-content;
+    height: 40px;
+    min-width: 40px;
+    gap: 3px;
+    padding: 0 6px;
+    font-size: 12px;
+  }
+}
+
+@container ptk-viewer (max-width: 340px) {
+  .ptk-toolbar {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .ptk-spacer {
+    display: none;
+  }
+}
+
+@container ptk-viewer (max-width: 380px) {
+  .ptk-toolbar {
+    gap: 1px;
+    padding: 3px;
+  }
+
+  .ptk-toolbar-group {
+    gap: 1px;
+  }
+
+  .ptk-button {
+    flex-basis: 40px;
+    min-width: 40px;
+    width: 40px;
+    height: 40px;
+  }
+
+  .ptk-page-number {
+    min-width: 30px;
+    font-size: 11px;
+  }
+
+  .ptk-zoom {
+    min-width: 32px;
+    font-size: 11px;
+  }
+
+  .ptk-icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .ptk-download {
+    flex: 0 0 max-content;
+    min-width: max-content;
+    width: max-content;
+    min-width: 40px;
+    height: 40px;
+    gap: 2px;
+    padding: 0 4px;
+    font-size: 11px;
+  }
 }
 
 /* Takes the spacer's place. Long titles, including ones without spaces, are
@@ -166,6 +401,53 @@
   z-index: 1;
 }
 
+/* The text layer's spans are moved into elements that say what they are
+   (headings, list items, table cells), in reading order. pdf.js only sizes
+   spans that are direct children of .textLayer, so the wrappers stay out of
+   the way and their spans get the same sizing. */
+.ptk-page .textLayer > .ptk-block {
+  z-index: auto;
+  font-size: inherit;
+  transform: none;
+}
+
+.ptk-page .textLayer .ptk-block span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.ptk-scroll:focus-visible,
+.ptk-page:focus-visible {
+  outline: 2px solid var(--ptk-focus, #0969da);
+  outline-offset: -2px;
+}
+
+/* "Go to page N" on a page whose text isn't loaded yet. */
+.ptk-goto {
+  position: absolute;
+  top: 24px;
+  left: 50%;
+  z-index: 2;
+  transform: translateX(-50%);
+  border-color: var(--ptk-border);
+  background: var(--ptk-toolbar-background);
+  font-size: 14px;
+}
+
+/* Read out by screen readers, but not shown. */
+.ptk-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .ptk-page-error {
   position: absolute;
   inset: 0;
@@ -182,12 +464,68 @@
   color: var(--ptk-muted-text);
 }
 
+.ptk-progress {
+  width: min(320px, 80%);
+  height: 6px;
+  margin: 0 auto 12px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--ptk-border);
+}
+
+.ptk-progress-bar {
+  height: 100%;
+  background: var(--ptk-muted-text);
+  transition: width 0.2s;
+}
+
+/* Without a known size, a short bar slides along instead of a wrong percentage. */
+.ptk-progress-unknown {
+  width: 30%;
+  animation: ptk-progress-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes ptk-progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ptk-progress-bar {
+    transition: none;
+  }
+  .ptk-progress-unknown {
+    width: 100%;
+    animation: none;
+  }
+}
+
+.ptk-retry {
+  width: max-content;
+  min-width: max-content;
+  margin-top: 12px;
+  padding: 0 12px;
+  border-color: var(--ptk-border);
+  font-size: 14px;
+}
+
 .ptk-thumbnail {
   position: relative;
   flex: none;
   overflow: hidden;
-  background: #ffffff;
-  box-shadow: 0 0 0 1px #d1d9e0;
+  background: var(--ptk-page-background);
+  box-shadow: 0 0 0 1px var(--ptk-border);
+}
+
+.ptk-thumbnail-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .ptk-thumbnail-error {
@@ -198,10 +536,147 @@
   justify-content: center;
   padding: 4px;
   text-align: center;
-  color: #59636e;
+  color: var(--ptk-muted-text);
   font:
     600 12px system-ui,
     sans-serif;
+}
+
+/* Diff highlight overlays (never conveyed by colour alone) */
+.ptk-highlights {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ptk-highlight {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 2px;
+}
+
+.ptk-highlight-added {
+  background: rgba(26, 127, 55, 0.18);
+  border: 1.5px solid #1a7f37;
+}
+
+.ptk-highlight-removed {
+  background: rgba(207, 34, 46, 0.16);
+  border: 1.5px dashed #cf222e;
+}
+
+.ptk-highlight-changed {
+  background: rgba(191, 135, 0, 0.2);
+  border: 1.5px dotted #9a6700;
+}
+
+.ptk-highlight[data-active="true"] {
+  outline: 2px solid #0969da;
+  outline-offset: 1px;
+}
+
+.ptk-highlight[data-active="true"]::after {
+  position: absolute;
+  top: -14px;
+  left: 0;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  color: #ffffff;
+}
+
+.ptk-highlight-added[data-active="true"]::after {
+  content: "+";
+  background: #1a7f37;
+}
+
+.ptk-highlight-removed[data-active="true"]::after {
+  content: "−";
+  background: #cf222e;
+}
+
+.ptk-highlight-changed[data-active="true"]::after {
+  content: "~";
+  background: #9a6700;
+}
+
+/* Side-by-side & mobile notice comparison */
+.ptk-compare {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--ptk-background, #e4e6ea);
+}
+
+.ptk-compare-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--ptk-toolbar-background, #ffffff);
+  border-bottom: 1px solid var(--ptk-border, #d1d9e0);
+  flex-wrap: wrap;
+}
+
+.ptk-compare-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ptk-compare-status {
+  font-size: 13px;
+  color: var(--ptk-text, #1f2328);
+}
+
+.ptk-compare-toggle {
+  display: none;
+  gap: 4px;
+}
+
+.ptk-toggle-active {
+  background: var(--ptk-button-hover, #eff2f5);
+  border-color: var(--ptk-border, #d1d9e0);
+  font-weight: 600;
+}
+
+.ptk-compare-panes {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  gap: 2px;
+}
+
+.ptk-compare-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ptk-compare-pane-title {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--ptk-toolbar-background, #ffffff);
+  border-bottom: 1px solid var(--ptk-border, #d1d9e0);
+  color: var(--ptk-muted-text, #59636e);
+}
+
+@media (max-width: 767px) {
+  .ptk-compare-toggle {
+    display: inline-flex;
+  }
+
+  .ptk-compare-panes[data-mobile-side="old"] .ptk-compare-pane-new,
+  .ptk-compare-panes[data-mobile-side="new"] .ptk-compare-pane-old {
+    display: none;
+  }
 }
 
 .ptk-thumbnail-placeholder {

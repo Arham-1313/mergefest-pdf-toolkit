@@ -7,7 +7,9 @@ from django.db.migrations.executor import MigrationExecutor
 from django.utils import timezone
 
 BEFORE = [("pdf_toolkit", "0001_initial")]
-AFTER = [("pdf_toolkit", "0002_page_source")]
+PAGE_SOURCE = [("pdf_toolkit", "0002_page_source")]
+THUMBNAIL = [("pdf_toolkit", "0003_document_thumbnail")]
+LATEST = [("pdf_toolkit", "0005_populate_extraction_status")]
 
 
 def migrate(targets):
@@ -39,7 +41,7 @@ def test_existing_pages_and_documents_get_sensible_values():
     gone = add("gone", b"deleted", indexed_at=now)
     gone.file.storage.delete(gone.file.name)
 
-    apps = migrate(AFTER)
+    apps = migrate(PAGE_SOURCE)
     Document = apps.get_model("pdf_toolkit", "Document")
     Page = apps.get_model("pdf_toolkit", "Page")
 
@@ -56,3 +58,71 @@ def test_existing_pages_and_documents_get_sensible_values():
         "never": "",
         "gone": "",
     }
+
+
+@pytest.mark.django_db(transaction=True)
+def test_extraction_status_migration_preserves_data_and_rolls_back():
+    try:
+        apps = migrate(THUMBNAIL)
+        Document = apps.get_model("pdf_toolkit", "Document")
+        Page = apps.get_model("pdf_toolkit", "Page")
+
+        def add(title, content, **fields):
+            document = Document(title=title, page_count=1, **fields)
+            document.file.save(f"{title}.pdf", ContentFile(content), save=True)
+            document.thumbnail.save(f"{title}.jpg", ContentFile(b"thumbnail"), save=True)
+            Page.objects.create(
+                document=document,
+                number=1,
+                text=f"{title} page text",
+                source="pdf",
+            )
+            return document
+
+        now = timezone.now()
+        add("completed", b"completed file", indexed_at=now)
+        add("failed", b"failed file", indexed_at=now, index_error="Broken")
+        add("waiting", b"waiting file")
+
+        apps = migrate(LATEST)
+        Document = apps.get_model("pdf_toolkit", "Document")
+        Page = apps.get_model("pdf_toolkit", "Page")
+
+        def assert_migrated():
+            documents = {
+                document.title: document for document in Document.objects.order_by("title")
+            }
+            assert {title: doc.extraction_status for title, doc in documents.items()} == {
+                "completed": "done",
+                "failed": "failed",
+                "waiting": "waiting",
+            }
+            assert {title: doc.extraction_version for title, doc in documents.items()} == {
+                "completed": 0,
+                "failed": 0,
+                "waiting": 0,
+            }
+            for title, document in documents.items():
+                assert document.page_count == 1
+                assert document.file.storage.exists(document.file.name)
+                assert document.thumbnail.storage.exists(document.thumbnail.name)
+                assert Page.objects.get(document=document).text == f"{title} page text"
+            assert documents["failed"].index_error == "Broken"
+
+        assert_migrated()
+
+        apps = migrate(THUMBNAIL)
+        Document = apps.get_model("pdf_toolkit", "Document")
+        Page = apps.get_model("pdf_toolkit", "Page")
+        for document in Document.objects.all():
+            assert document.page_count == 1
+            assert document.file.storage.exists(document.file.name)
+            assert document.thumbnail.storage.exists(document.thumbnail.name)
+            assert Page.objects.get(document=document).text == f"{document.title} page text"
+
+        apps = migrate(LATEST)
+        Document = apps.get_model("pdf_toolkit", "Document")
+        Page = apps.get_model("pdf_toolkit", "Page")
+        assert_migrated()
+    finally:
+        migrate(LATEST)

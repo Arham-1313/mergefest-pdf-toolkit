@@ -145,6 +145,10 @@ body {
   cursor: pointer;
 }
 
+.demo-back {
+  display: none;
+}
+
 .demo-empty {
   padding: 48px;
   color: #59636e;
@@ -192,5 +196,45 @@ body {
 
   .demo-link {
     color: #58a6ff;
+  }
+}
+
+/* Phones: the list and the viewer each fill the screen. Hiding with visibility,
+   not display, keeps the list's scroll position. */
+@media (max-width: 767px) {
+  .demo {
+    position: relative;
+  }
+
+  .demo-sidebar,
+  .demo-main {
+    position: absolute;
+    inset: 0;
+  }
+
+  .demo-sidebar {
+    width: auto;
+    border-right: none;
+  }
+
+  .demo-main {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    visibility: hidden;
+  }
+
+  .demo-back {
+    display: block;
+    justify-self: start;
+    padding: 10px 16px;
+  }
+
+  .demo.viewing .demo-sidebar {
+    visibility: hidden;
+  }
+
+  .demo.viewing .demo-main {
+    visibility: visible;
   }
 }

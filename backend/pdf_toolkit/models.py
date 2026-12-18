@@ -18,16 +18,34 @@ def check_constraint(condition, name):
 
 
 class Document(models.Model):
+    class ExtractionStatus(models.TextChoices):
+        WAITING = "waiting", "Waiting"
+        BEING_READ = "being_read", "Being read"
+        DONE = "done", "Done"
+        FAILED = "failed", "Failed"
+
     title = models.CharField(max_length=255)
     file = models.FileField(
         upload_to="pdf_toolkit/%Y/%m/",
         validators=[FileExtensionValidator(["pdf"])],
+    )
+    thumbnail = models.FileField(
+        upload_to="pdf_toolkit/thumbnails/%Y/%m/",
+        blank=True,
+        editable=False,
     )
     uploaded_at = models.DateTimeField(auto_now_add=True)
     page_count = models.PositiveIntegerField(default=0)
     # When text extraction last ran, and why it failed if it did.
     indexed_at = models.DateTimeField(null=True, blank=True)
     index_error = models.TextField(blank=True)
+    extraction_status = models.CharField(
+        max_length=16,
+        choices=ExtractionStatus.choices,
+        default=ExtractionStatus.WAITING,
+        db_index=True,
+    )
+    extraction_version = models.PositiveIntegerField(default=0)
     # SHA-256 of the file the pages were extracted from, so a re-index can
     # tell an unchanged file from a replaced one. Blank if never read.
     file_sha256 = models.CharField("SHA-256 of the indexed file", max_length=64, blank=True)
@@ -59,6 +77,9 @@ class IndexedFile(models.Model):
     # The file's name when it was indexed, so saving the object again with the
     # same file doesn't extract the text again.
     file_name = models.CharField(max_length=500)
+    # SHA-256 of the file the pages came from. Storage that overwrites files (S3 does by default)
+    # keeps the name when the content changes, so the name alone can't say the file is unchanged.
+    file_sha256 = models.CharField("SHA-256 of the indexed file", max_length=64, blank=True)
     # What search sorts by, newest first, next to Document.uploaded_at.
     date = models.DateTimeField()
     page_count = models.PositiveIntegerField(default=0)

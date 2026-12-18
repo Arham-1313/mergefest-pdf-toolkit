@@ -7,7 +7,19 @@ export function fakePdf(sizes, { info = {}, xmp = null } = {}) {
   const pages = sizes.map(({ width, height, text = "" }) => ({
     getViewport: ({ scale }) => ({ width: width * scale, height: height * scale }),
     render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
-    streamTextContent: vi.fn(() => text),
+    // One text item for the page's text, or none for a scanned page.
+    getTextContent: vi.fn(async () => ({
+      items: text
+        ? [
+            {
+              str: text,
+              transform: [10, 0, 0, 10, 50, 700],
+              width: 10 * text.length,
+              hasEOL: false,
+            },
+          ]
+        : [],
+    })),
   }));
   return {
     numPages: pages.length,
@@ -25,4 +37,20 @@ export function loadingTask(result) {
     promise: result instanceof Error ? Promise.reject(result) : Promise.resolve(result),
     destroy: vi.fn(),
   };
+}
+
+// A loading task the test drives by hand. Use `load` as loadDocument's mock,
+// then call report(), succeed() or fail() whenever the test wants.
+export function downloadTask() {
+  const download = { onProgress: null, destroy: vi.fn() };
+  download.promise = new Promise((resolve, reject) => {
+    download.succeed = resolve;
+    download.fail = reject;
+  });
+  download.load = (url, { onProgress } = {}) => {
+    download.onProgress = onProgress;
+    return { promise: download.promise, destroy: download.destroy };
+  };
+  download.report = (loaded, total) => download.onProgress({ loaded, total });
+  return download;
 }
