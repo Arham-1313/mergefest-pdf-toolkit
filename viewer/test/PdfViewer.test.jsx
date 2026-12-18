@@ -3,7 +3,13 @@ import userEvent from "@testing-library/user-event";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { cappedPixelRatio, MAX_CANVAS_DIMENSION, MAX_CANVAS_PIXELS } from "../src/layout.js";
+import {
+  cappedPixelRatio,
+  layoutPages,
+  MAX_CANVAS_DIMENSION,
+  MAX_CANVAS_PIXELS,
+  PAGE_GAP,
+} from "../src/layout.js";
 import PdfViewer from "../src/PdfViewer.jsx";
 import { loadDocument, renderTextLayer } from "../src/pdfjs.js";
 import { fakePdf, loadingTask } from "./fakePdf.js";
@@ -206,11 +212,13 @@ describe("PdfViewer", () => {
   });
 
   it("links to the file for download", async () => {
-    render(<PdfViewer url="/notice.pdf" />);
+    const { container } = render(<PdfViewer url="/notice.pdf" />);
 
-    const link = await screen.findByText("Download");
-    expect(link).toHaveAttribute("href", "/notice.pdf");
-    expect(link).toHaveAttribute("download", "");
+    const download = await screen.findByText("Download");
+    expect(download).toHaveAttribute("href", "/notice.pdf");
+    expect(download).toHaveAttribute("download", "");
+    expect(container.querySelectorAll(".ptk-toolbar .ptk-icon")).toHaveLength(5);
+    expect(download.querySelector("svg")).toHaveClass("ptk-icon");
   });
 
   it("uses fileName for the downloaded file and replaces invalid characters", async () => {
@@ -414,6 +422,106 @@ describe("PdfViewer", () => {
     expect(task.destroy).toHaveBeenCalled();
   });
 
+  it("lays out immediately from page 1 and updates when different page sizes resolve", async () => {
+    let resolvePage2;
+    const page1 = {
+      getViewport: ({ scale }) => ({ width: 600 * scale, height: 800 * scale }),
+      render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
+    };
+    const page2 = {
+      getViewport: ({ scale }) => ({ width: 800 * scale, height: 400 * scale }),
+      render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
+    };
+    const page2Promise = new Promise((resolve) => {
+      resolvePage2 = () => resolve(page2);
+    });
+    const progressivePdf = {
+      numPages: 2,
+      getPage: vi.fn((number) => (number === 1 ? Promise.resolve(page1) : page2Promise)),
+    };
+    loadDocument.mockImplementation(() => loadingTask(progressivePdf));
+
+    render(<PdfViewer url="/mixed.pdf" />);
+
+    expect(await screen.findByText("1 / 2")).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Page 2 of 2/)).toHaveStyle({ width: "600px", height: "800px" });
+
+    await act(async () => {
+      resolvePage2();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/^Page 2 of 2/)).toHaveStyle({
+        width: "800px",
+        height: "400px",
+      });
+    });
+  });
+
+  it("lands on initialPage after mixed page sizes resolve in a 300-page PDF", async () => {
+    let resolveRest;
+    const portrait = {
+      getViewport: ({ scale }) => ({ width: 600 * scale, height: 800 * scale }),
+      render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
+    };
+    const landscape = {
+      getViewport: ({ scale }) => ({ width: 800 * scale, height: 400 * scale }),
+      render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
+    };
+    const restGate = new Promise((resolve) => {
+      resolveRest = resolve;
+    });
+    const mixedPdf = {
+      numPages: 300,
+      getPage: vi.fn((number) =>
+        number === 1 ? Promise.resolve(portrait) : restGate.then(() => landscape),
+      ),
+    };
+    loadDocument.mockImplementation(() => loadingTask(mixedPdf));
+
+    const origWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    const origHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get: () => 800,
+    });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+      configurable: true,
+      get: () => 600,
+    });
+
+    try {
+      render(<PdfViewer url="/mixed-300.pdf" initialPage={150} />);
+
+      expect(await screen.findByText("150 / 300")).toBeInTheDocument();
+
+      await act(async () => {
+        resolveRest();
+      });
+
+      let expectedLayout;
+      await waitFor(() => {
+        const page150 = screen.getByLabelText(/^Page 150 of/);
+        const scale = parseFloat(page150.style.width) / 800;
+        expectedLayout = layoutPages(
+          [{ width: 600, height: 800 }, ...Array(299).fill({ width: 800, height: 400 })],
+          scale,
+        );
+        expect(page150).toHaveStyle({
+          width: `${expectedLayout[149].width}px`,
+          height: `${expectedLayout[149].height}px`,
+        });
+      });
+      const scroller = document.querySelector(".ptk-scroll");
+      expect(scroller.scrollTop).toBe(expectedLayout[149].top - PAGE_GAP);
+      expect(screen.getByText("150 / 300")).toBeInTheDocument();
+    } finally {
+      if (origWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", origWidth);
+      else delete HTMLElement.prototype.clientWidth;
+      if (origHeight) Object.defineProperty(HTMLElement.prototype, "clientHeight", origHeight);
+      else delete HTMLElement.prototype.clientHeight;
+    }
+  });
   it("hides the full-screen button when the Fullscreen API is missing", async () => {
     Object.defineProperty(document, "fullscreenEnabled", {
       value: false,

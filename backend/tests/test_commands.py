@@ -2,13 +2,15 @@ import sys
 
 import pytest
 from django.core.files.base import ContentFile
-from django.core.management import CommandError, call_command
+from django.core.management import call_command
 
 from pdf_toolkit.extraction import index_document
 from pdf_toolkit.models import Document
 
 from . import pdfs
 from .conftest import SAMPLES
+
+ONE_MB = 1024 * 1024
 
 
 def test_add_pdfs_without_ocr(db, capsys, monkeypatch):
@@ -61,20 +63,49 @@ def test_add_pdfs_reports_pages_without_text(db, capsys, monkeypatch, tmp_path):
     assert "  page 2: Couldn't read the page (Unsupported filter /NoSuchDecode); " in out
 
 
-def test_add_pdfs_rejects_other_files(db):
-    with pytest.raises(CommandError):
-        call_command("add_pdfs", str(SAMPLES / "index.json"))
+def test_add_pdfs_skips_other_files(db, capsys):
+    call_command("add_pdfs", str(SAMPLES / "index.json"))
+
+    captured = capsys.readouterr()
+    assert "index.json: skipped, not a PDF file or folder." in captured.err
+    assert "Skipped 1 file." in captured.out
     assert Document.objects.count() == 0
+
+
+def test_add_pdfs_skips_bad_files_and_adds_the_rest(db, settings, tmp_path, capsys):
+    settings.PDF_TOOLKIT_MAX_UPLOAD_MB = 1
+    real_pdf = (SAMPLES / "library-rules.pdf").read_bytes()
+    too_big = tmp_path / "too-big.pdf"
+    too_big.write_bytes(real_pdf + b"\x00" * (2 * ONE_MB))
+    photo = tmp_path / "photo.pdf"
+    photo.write_bytes(b"\x00\x00\x00\x18ftypheic" + b"\x00" * 100)
+
+    call_command("add_pdfs", str(too_big), str(photo), str(SAMPLES / "library-rules.pdf"))
+
+    captured = capsys.readouterr()
+    assert "too-big.pdf: skipped" in captured.err
+    assert "the limit is 1 MB" in captured.err
+    assert "photo.pdf: skipped" in captured.err
+    assert "isn't a PDF" in captured.err
+    assert "library-rules.pdf: added (1 page)" in captured.out
+    assert "Skipped 2 files." in captured.out
+    assert Document.objects.count() == 1
 
 
 def test_reindex(add_sample, capsys):
     document = add_sample("library-rules.pdf")
     document.pages.all().delete()
+    document.thumbnail.storage.delete(document.thumbnail.name)
+    document.thumbnail = ""
+    document.save(update_fields=["thumbnail"])
 
     call_command("reindex")
 
     assert "Re-indexed 1 document(s), 0 failed." in capsys.readouterr().out
     assert document.pages.count() == 1
+    document.refresh_from_db()
+    assert document.thumbnail
+    assert document.thumbnail.storage.exists(document.thumbnail.name)
 
 
 def test_reindex_only_some(add_sample, capsys):
@@ -194,6 +225,29 @@ def test_add_pdfs_dry_run(db, capsys):
 
     out = capsys.readouterr().out
     assert "Would add:" in out
+    assert Document.objects.count() == 0
+
+
+def test_add_pdfs_dry_run_skips_the_files_a_real_run_would_skip(db, settings, tmp_path, capsys):
+    settings.PDF_TOOLKIT_MAX_UPLOAD_MB = 1
+    real_pdf = (SAMPLES / "library-rules.pdf").read_bytes()
+    too_big = tmp_path / "too-big.pdf"
+    too_big.write_bytes(real_pdf + b"\x00" * (2 * ONE_MB))
+    photo = tmp_path / "photo.pdf"
+    photo.write_bytes(b"\x00\x00\x00\x18ftypheic" + b"\x00" * 100)
+
+    call_command(
+        "add_pdfs", str(too_big), str(photo), str(SAMPLES / "library-rules.pdf"), "--dry-run"
+    )
+
+    captured = capsys.readouterr()
+    assert "too-big.pdf: skipped" in captured.err
+    assert "photo.pdf: skipped" in captured.err
+    assert f"Would add: {SAMPLES / 'library-rules.pdf'}" in captured.out
+    assert "too-big.pdf" not in captured.out
+    assert "photo.pdf" not in captured.out
+    assert "1 PDF(s) would be added." in captured.out
+    assert "Skipped 2 files." in captured.out
     assert Document.objects.count() == 0
 
 

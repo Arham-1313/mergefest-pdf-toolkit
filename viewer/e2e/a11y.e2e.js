@@ -79,3 +79,19 @@ test("the text stays lined up with the drawn page after reordering", async ({ pa
   expect(Math.abs(box.x - pageBox.x - 179 * scale)).toBeLessThan(3);
   expect(Math.abs(box.height - 10 * scale * 1.15)).toBeLessThan(4);
 });
+
+test("axe finds no problems in the compare view", async ({ page }, testInfo) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /Changed deadline date/ }).click();
+  await expect(page.locator(".ptk-compare").first()).toBeVisible();
+  // Wait until both versions have their text in reading order.
+  await expect(page.locator(".ptk-compare .ptk-page .textLayer .ptk-block").first()).toBeAttached();
+  const results = await new AxeBuilder({ page }).include(".ptk-compare").analyze();
+  await testInfo.attach("axe-compare-view.json", {
+    body: JSON.stringify(results, null, 2),
+    contentType: "application/json",
+  });
+  expect(
+    results.violations.map(({ id, help, nodes }) => ({ id, help, nodes: nodes.length })),
+  ).toEqual([]);
+});

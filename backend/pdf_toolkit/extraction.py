@@ -9,6 +9,7 @@ from django.utils import timezone
 from pypdf import PdfReader
 
 from .models import Page
+from .thumbnails import make_thumbnail
 
 logger = logging.getLogger(__name__)
 
@@ -309,6 +310,8 @@ def index_document(document):
     the extraction code changed. Re-indexing on a machine without OCR keeps
     the text OCR found earlier, as long as the file is the same.
     """
+    make_thumbnail(document)
+
     pdf_bytes = None
     try:
         with document.file.open("rb") as f:

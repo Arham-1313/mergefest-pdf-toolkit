@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { memo, useEffect, useRef, useState } from "react";
 
 import { cappedPixelRatio } from "./layout.js";
 import { renderTextLayer } from "./pdfjs.js";
@@ -10,7 +10,7 @@ function releaseCanvas(canvas) {
   canvas.height = 0;
 }
 
-export default function PdfPage({
+function PdfPage({
   pdf,
   number,
   pageCount,
@@ -26,6 +26,7 @@ export default function PdfPage({
   onGoToPage,
   onFocusPage,
   tile,
+  highlights,
   style,
   onDrawn,
   onError,
@@ -259,7 +260,28 @@ export default function PdfPage({
           Go to page {number}
         </button>
       )}
+
+      {highlights && highlights.length > 0 && (
+        <div className="ptk-highlights" aria-hidden="true">
+          {highlights.map((h) => (
+            <span
+              key={h.id}
+              className={`ptk-highlight ptk-highlight-${h.type}`}
+              data-active={h.active ? "true" : undefined}
+              data-change-type={h.type}
+              style={{
+                left: h.x * scale,
+                top: h.y * scale,
+                width: h.width * scale,
+                height: h.height * scale,
+              }}
+            />
+          ))}
+        </div>
+      )}
       {failed && <span className="ptk-page-error">This page couldn&apos;t be shown.</span>}
     </div>
   );
 }
+
+export default memo(PdfPage);

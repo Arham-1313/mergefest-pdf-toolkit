@@ -8,6 +8,11 @@ class Document(models.Model):
         upload_to="pdf_toolkit/%Y/%m/",
         validators=[FileExtensionValidator(["pdf"])],
     )
+    thumbnail = models.FileField(
+        upload_to="pdf_toolkit/thumbnails/%Y/%m/",
+        blank=True,
+        editable=False,
+    )
     uploaded_at = models.DateTimeField(auto_now_add=True)
     page_count = models.PositiveIntegerField(default=0)
     # When text extraction last ran, and why it failed if it did.

@@ -54,6 +54,12 @@ describe("currentPage", () => {
     expect(currentPage(layout, 700, 600)).toBe(2);
   });
 
+  it("handles exact boundary when page top equals the reading line", () => {
+    const scrollTop = layout[1].top - 200;
+    expect(currentPage(layout, scrollTop, 600)).toBe(2);
+    expect(currentPage(layout, scrollTop - 1, 600)).toBe(1);
+  });
+
   it("is the last page when scrolled to the bottom", () => {
     const bottom = layout[2].top + layout[2].height + 10 - 600;
     expect(currentPage(layout, bottom, 600)).toBe(3);
@@ -65,6 +71,15 @@ describe("currentPage", () => {
 
   it("is 1 for an empty layout", () => {
     expect(currentPage([], 0, 600)).toBe(1);
+  });
+
+  it("finds pages accurately in large mixed-size documents", () => {
+    const sizes = Array.from({ length: 300 }, (_, i) =>
+      i % 3 === 0 ? { width: 842, height: 595 } : A4,
+    );
+    const largeLayout = layoutPages(sizes, 1, 12);
+    const targetBox = largeLayout[249];
+    expect(currentPage(largeLayout, targetBox.top, 800)).toBe(250);
   });
 });
 
@@ -90,6 +105,24 @@ describe("pagesNear", () => {
   it("includes a screen above and below", () => {
     expect(pagesNear(layout, 0, 600)).toEqual([1, 2]);
     expect(pagesNear(layout, 4000, 600)).toEqual([4, 5, 6, 7]);
+  });
+
+  it("excludes pages whose bottom equals the from boundary and top equals the to boundary", () => {
+    const single = [{ top: 100, width: 500, height: 200 }];
+    expect(pagesNear(single, 900, 600)).toEqual([]);
+    expect(pagesNear(single, -1100, 600)).toEqual([]);
+  });
+
+  it("handles large documents with varying page heights", () => {
+    const sizes = Array.from({ length: 300 }, (_, i) =>
+      i % 2 === 0 ? { width: 595, height: 400 } : { width: 595, height: 1200 },
+    );
+    const largeLayout = layoutPages(sizes, 1, 10);
+    const targetScroll = largeLayout[150].top;
+    const nearby = pagesNear(largeLayout, targetScroll, 800);
+    expect(nearby).toContain(151);
+    expect(nearby[0]).toBeLessThan(151);
+    expect(nearby[nearby.length - 1]).toBeGreaterThan(151);
   });
 
   it("is empty for an empty layout", () => {

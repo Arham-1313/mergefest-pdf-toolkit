@@ -13,21 +13,6 @@ function sanitizeFileName(name) {
   return cleaned.toLowerCase().endsWith(".pdf") ? cleaned : `${cleaned}.pdf`;
 }
 
-function DownloadIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-      <path
-        d="M8 1.5v8.5M4.5 6.5 8 10l3.5-3.5M2.5 11.5v2h11v-2"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 // Buttons that can't be used right now get aria-disabled instead of disabled.
 // A disabled button drops focus, so a keyboard user pressing Next on the last
 // page, or Zoom in at 400%, would suddenly be nowhere.
@@ -63,28 +48,34 @@ export default function Toolbar({
       role="toolbar"
       aria-label="PDF controls"
     >
-      <button
-        type="button"
-        className="ptk-button"
-        {...guard(!ready || page <= 1, onPrevious)}
-        aria-label="Previous page"
-        title="Previous page"
-      >
-        ‹
-      </button>
-      <span className="ptk-page-number">
-        <span aria-hidden="true">{ready ? `${page} / ${pageCount}` : "–"}</span>
-        {ready && <span className="ptk-visually-hidden">{`Page ${page} of ${pageCount}`}</span>}
-      </span>
-      <button
-        type="button"
-        className="ptk-button"
-        {...guard(!ready || page >= pageCount, onNext)}
-        aria-label="Next page"
-        title="Next page"
-      >
-        ›
-      </button>
+      <div className="ptk-toolbar-group ptk-page-controls">
+        <button
+          type="button"
+          className="ptk-button"
+          {...guard(!ready || page <= 1, onPrevious)}
+          aria-label="Previous page"
+          title="Previous page"
+        >
+          <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+            <path d="m15 18-6-6 6-6" />
+          </svg>
+        </button>
+        <span className="ptk-page-number">
+          <span aria-hidden="true">{ready ? `${page} / ${pageCount}` : "–"}</span>
+          {ready && <span className="ptk-visually-hidden">{`Page ${page} of ${pageCount}`}</span>}
+        </span>
+        <button
+          type="button"
+          className="ptk-button"
+          {...guard(!ready || page >= pageCount, onNext)}
+          aria-label="Next page"
+          title="Next page"
+        >
+          <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+            <path d="m9 18 6-6-6-6" />
+          </svg>
+        </button>
+      </div>
 
       {title ? (
         <span className="ptk-title" title={title} dir="auto">
@@ -94,25 +85,31 @@ export default function Toolbar({
         <span className="ptk-spacer" />
       )}
 
-      <button
-        type="button"
-        className="ptk-button"
-        {...guard(!ready || scale <= ZOOM_STEPS[0], onZoomOut)}
-        aria-label="Zoom out"
-        title="Zoom out"
-      >
-        −
-      </button>
-      <span className="ptk-zoom">{ready ? `${Math.round(scale * 100)}%` : ""}</span>
-      <button
-        type="button"
-        className="ptk-button"
-        {...guard(!ready || scale >= ZOOM_STEPS[ZOOM_STEPS.length - 1], onZoomIn)}
-        aria-label="Zoom in"
-        title="Zoom in"
-      >
-        +
-      </button>
+      <div className="ptk-toolbar-group ptk-zoom-controls">
+        <button
+          type="button"
+          className="ptk-button"
+          {...guard(!ready || scale <= ZOOM_STEPS[0], onZoomOut)}
+          aria-label="Zoom out"
+          title="Zoom out"
+        >
+          <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+            <path d="M5 12h14" />
+          </svg>
+        </button>
+        <span className="ptk-zoom">{ready ? `${Math.round(scale * 100)}%` : ""}</span>
+        <button
+          type="button"
+          className="ptk-button"
+          {...guard(!ready || scale >= ZOOM_STEPS[ZOOM_STEPS.length - 1], onZoomIn)}
+          aria-label="Zoom in"
+          title="Zoom in"
+        >
+          <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </button>
+      </div>
 
       {canFullscreen && (
         <button
@@ -122,7 +119,13 @@ export default function Toolbar({
           aria-label={fullscreen ? "Exit full screen" : "Full screen"}
           title={fullscreen ? "Exit full screen" : "Full screen"}
         >
-          {fullscreen ? "✕" : "⛶"}
+          <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+            {fullscreen ? (
+              <path d="M8 3v5H3M16 3v5h5M8 21v-5H3M16 21v-5h5" />
+            ) : (
+              <path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5" />
+            )}
+          </svg>
         </button>
       )}
 
@@ -135,10 +138,15 @@ export default function Toolbar({
             aria-label="Download"
             title="Download"
           >
-            <DownloadIcon />
+            <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+              <path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4" />
+            </svg>
           </a>
         ) : (
           <a className="ptk-button ptk-download" href={downloadUrl} download={downloadName ?? true}>
+            <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+              <path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4" />
+            </svg>
             Download
           </a>
         ))}
