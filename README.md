@@ -60,6 +60,30 @@ A document's PDF is deleted from storage when the document is deleted, or when i
 
 Scanned notices are read with OCR if Tesseract and the optional `ocr` packages are installed (see CONTRIBUTING.md); otherwise their pages stay without text. Each page is read on its own, and the admin shows for each page whether its text came from the PDF or from OCR, or why it's missing. The "Pages without text" filter lists documents where only some pages have no text.
 
+### Background extraction with Celery
+
+Text extraction runs synchronously during the request or management command when `PDF_TOOLKIT_USE_CELERY` is `False` or unset. To offload extraction to Celery:
+
+```sh
+pip install "django-pdf-toolkit[celery] @ git+https://github.com/IMGIITRoorkee/mergefest-pdf-toolkit#subdirectory=backend"
+```
+
+```python
+# settings.py
+PDF_TOOLKIT_USE_CELERY = True
+```
+
+Your project's Celery app must have a configured broker, a running worker, and discover `pdf_toolkit.tasks` (`autodiscover_tasks()` handles this when `pdf_toolkit` is in `INSTALLED_APPS`):
+
+```python
+# In your Django project's celery.py
+app.autodiscover_tasks()
+```
+
+In the Django admin, each document's extraction status is shown as **Waiting**, **Being read**, **Done**, or **Failed**. If a worker dies and leaves a document stuck in **Being read**, select it and run the **Extract the text again** admin action.
+
+If `PDF_TOOLKIT_USE_CELERY = True` is set without `celery` installed, Django's system check (`pdf_toolkit.E001`) fails at startup (and scheduling extraction raises `ImproperlyConfigured` if checks are bypassed). If dispatching the task fails (for example, if the broker is unreachable), the error is raised on transaction commit and the document remains in **Waiting**.
+
 ## Using the viewer
 
 Needs React 16.8+. It isn't on npm yet: run `npm ci && npm run build` in `viewer/`, then `npm install path/to/viewer` in your app.

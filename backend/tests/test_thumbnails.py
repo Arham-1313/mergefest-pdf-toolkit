@@ -1,12 +1,14 @@
 from io import BytesIO
 
 from django.core.files import File
+from django.core.files.base import ContentFile
 from PIL import Image
 from pypdf import PdfReader, PdfWriter
 
+from pdf_toolkit import extraction, tasks
 from pdf_toolkit.extraction import index_document
-from pdf_toolkit.models import Document
-from pdf_toolkit.thumbnails import render_first_page
+from pdf_toolkit.models import Document, Page
+from pdf_toolkit.thumbnails import make_thumbnail, render_first_page
 
 from .conftest import SAMPLES
 
@@ -101,3 +103,56 @@ def test_thumbnail_delete_error_does_not_stop_indexing(add_sample, monkeypatch):
     assert document.thumbnail.name != original_name
     assert storage.exists(document.thumbnail.name)
     assert document.pages.count() == 1
+
+
+def test_stale_thumbnail_generation_cannot_replace_or_delete_current_image(add_sample, monkeypatch):
+    document = add_sample("library-rules.pdf")
+    current_name = document.thumbnail.name
+    document.extraction_version = 1
+    document.save(update_fields=["extraction_version"])
+
+    def replace_during_render(_fileobj):
+        Document.objects.filter(pk=document.pk).update(extraction_version=2)
+        return b"stale thumbnail"
+
+    monkeypatch.setattr("pdf_toolkit.thumbnails.render_first_page", replace_during_render)
+
+    assert not make_thumbnail(document, expected_version=1)
+
+    document.refresh_from_db()
+    assert document.extraction_version == 2
+    assert document.thumbnail.name == current_name
+    assert document.thumbnail.storage.exists(current_name)
+
+
+def test_old_extraction_finishing_after_replacement_keeps_new_thumbnail(db, monkeypatch):
+    old_pdf = (SAMPLES / "library-rules.pdf").read_bytes()
+    new_pdf = (SAMPLES / "hostel-fee-spring-2027.pdf").read_bytes()
+    document = Document(title="Replacing")
+    document.file.save("old.pdf", ContentFile(old_pdf), save=True)
+    document.extraction_version = 1
+    document.save(update_fields=["extraction_version"])
+    real_extract = extraction._extract
+    replacement_thumbnail = []
+
+    def replace_while_extracting(pdf_bytes):
+        if pdf_bytes == old_pdf:
+            document.file.save("new.pdf", ContentFile(new_pdf), save=True)
+            Document.objects.filter(pk=document.pk).update(
+                extraction_version=2,
+                extraction_status=Document.ExtractionStatus.WAITING,
+            )
+            assert tasks.index_document_task(document.pk, expected_version=2) is True
+            replacement_thumbnail.append(Document.objects.get(pk=document.pk).thumbnail.name)
+            return extraction.Extraction([extraction.PageText("old results", Page.Source.PDF)])
+        return real_extract(pdf_bytes)
+
+    monkeypatch.setattr("pdf_toolkit.extraction._extract", replace_while_extracting)
+
+    assert tasks.index_document_task(document.pk, expected_version=1) is False
+
+    document.refresh_from_db()
+    assert document.extraction_status == Document.ExtractionStatus.DONE
+    assert document.extraction_version == 2
+    assert document.thumbnail.name == replacement_thumbnail[0]
+    assert document.thumbnail.storage.exists(document.thumbnail.name)

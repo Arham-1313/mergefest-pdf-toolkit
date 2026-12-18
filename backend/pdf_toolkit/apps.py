@@ -7,4 +7,4 @@ class PdfToolkitConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
 
     def ready(self):
-        from . import signals  # noqa: F401  (connects the file clean-up)
+        from . import checks, signals  # noqa: F401

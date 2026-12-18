@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend on Python ${{ matrix.python }}, Django ${{ matrix.django }}
+    name: Backend on Python ${{ matrix.python }}, Django ${{ matrix.django }}${{ matrix.celery && ', Celery' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -26,6 +26,9 @@ jobs:
             django: "4.1"
           - python: "3.13"
             django: latest
+          - python: "3.13"
+            django: latest
+            celery: true
     defaults:
       run:
         working-directory: backend
@@ -39,11 +42,24 @@ jobs:
           cache-dependency-path: backend/pyproject.toml
 
       - name: Install
+        if: ${{ !matrix.celery }}
         run: |
           pip install -e ".[dev]"
           if [ "${{ matrix.django }}" != "latest" ]; then
             pip install "Django==${{ matrix.django }}.*"
           fi
+
+      - name: Install (with Celery)
+        if: matrix.celery
+        run: |
+          pip install -e ".[dev,celery]"
+          if [ "${{ matrix.django }}" != "latest" ]; then
+            pip install "Django==${{ matrix.django }}.*"
+          fi
+
+      - name: Verify Celery is installed
+        if: matrix.celery
+        run: python -c "import celery; print(celery.__version__)"
 
       - name: Lint
         run: ruff check .

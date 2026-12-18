@@ -3,6 +3,12 @@ from django.db import models
 
 
 class Document(models.Model):
+    class ExtractionStatus(models.TextChoices):
+        WAITING = "waiting", "Waiting"
+        BEING_READ = "being_read", "Being read"
+        DONE = "done", "Done"
+        FAILED = "failed", "Failed"
+
     title = models.CharField(max_length=255)
     file = models.FileField(
         upload_to="pdf_toolkit/%Y/%m/",
@@ -18,6 +24,13 @@ class Document(models.Model):
     # When text extraction last ran, and why it failed if it did.
     indexed_at = models.DateTimeField(null=True, blank=True)
     index_error = models.TextField(blank=True)
+    extraction_status = models.CharField(
+        max_length=16,
+        choices=ExtractionStatus.choices,
+        default=ExtractionStatus.WAITING,
+        db_index=True,
+    )
+    extraction_version = models.PositiveIntegerField(default=0)
     # SHA-256 of the file the pages were extracted from, so a re-index can
     # tell an unchanged file from a replaced one. Blank if never read.
     file_sha256 = models.CharField("SHA-256 of the indexed file", max_length=64, blank=True)

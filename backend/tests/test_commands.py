@@ -1,4 +1,5 @@
 import sys
+from unittest.mock import Mock
 
 import pytest
 from django.core.files.base import ContentFile
@@ -90,6 +91,24 @@ def test_add_pdfs_skips_bad_files_and_adds_the_rest(db, settings, tmp_path, caps
     assert "library-rules.pdf: added (1 page)" in captured.out
     assert "Skipped 2 files." in captured.out
     assert Document.objects.count() == 1
+
+
+def test_add_pdfs_does_not_schedule_invalid_pdf_in_celery_mode(
+    db, settings, tmp_path, capsys, monkeypatch
+):
+    settings.PDF_TOOLKIT_USE_CELERY = True
+    schedule = Mock()
+    monkeypatch.setattr("pdf_toolkit.management.commands.add_pdfs.schedule_extraction", schedule)
+    invalid = tmp_path / "not-a-pdf.pdf"
+    invalid.write_bytes(b"not a PDF")
+
+    call_command("add_pdfs", str(invalid))
+
+    captured = capsys.readouterr()
+    assert "isn't a PDF" in captured.err
+    assert "Skipped 1 file." in captured.out
+    assert Document.objects.count() == 0
+    schedule.assert_not_called()
 
 
 def test_reindex(add_sample, capsys):
