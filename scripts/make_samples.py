@@ -3,7 +3,8 @@
     pip install fpdf2 pillow pikepdf
     python scripts/make_samples.py
 
-pikepdf is only used here, to add the structure tags to the tagged sample.
+pikepdf is only used here, to add the structure tags to the tagged sample and
+to lock the locked one.
 
 Everything in these notices is invented. Real notices only go in the test set
 if they were already published to all students (see CONTRIBUTING.md).
@@ -585,6 +586,58 @@ def tagged_notice():
     return entry
 
 
+def locked_notice():
+    """A notice locked against editing, as "restrict editing" in Acrobat or
+    "Protect document" in Word saves it: an owner password, no password to
+    open, and AES-256 encryption. It should be read like any other notice.
+
+    The encryption uses a random key, so the file's bytes differ on every run.
+    """
+    pdf = Notice("Office of the Dean of Students' Welfare")
+    pdf.add_page()
+    pdf.ref_line("DOSW/MESS/2026/58", "7 December 2026")
+    pdf.heading("Mess timings during the end semester examinations")
+    pdf.para(
+        "All residents are informed that the bhawan messes will follow the timings below "
+        "from 12 December 2026 to 22 December 2026, so that students with a forenoon "
+        "paper can have breakfast before leaving for the examination hall."
+    )
+    pdf.grid(
+        [
+            ("Meal", "Timing"),
+            ("Breakfast", "07:00 to 09:00"),
+            ("Lunch", "12:30 to 14:15"),
+            ("Evening snacks", "17:30 to 18:15"),
+            ("Dinner", "19:30 to 21:30"),
+        ],
+        (80, 86),
+    )
+    pdf.para(
+        "Packed lunch will be given on request to students who have papers in both "
+        "sessions on the same day. The request must reach the mess manager by 20:00 on "
+        "the previous day."
+    )
+    pdf.signature("Dean of Students' Welfare", "IIT Roorkee")
+    entry = save(
+        pdf,
+        "mess-timings-locked.pdf",
+        "Mess timings during the end semester examinations",
+        "2026-12-07",
+    )
+    path = OUT / entry["file"]
+    with pikepdf.open(path, allow_overwriting_input=True) as locked:
+        locked.save(
+            path,
+            encryption=pikepdf.Encryption(
+                owner="not-needed-to-read",
+                user="",
+                R=6,
+                allow=pikepdf.Permissions(modify_other=False, modify_annotation=False),
+            ),
+        )
+    return entry
+
+
 def save_to(pdf, directory, name, title):
     pdf.set_title(title)
     pdf.output(directory / name)
@@ -722,6 +775,7 @@ def main():
         scanned_timings(),
         two_column_notice(),
         tagged_notice(),
+        locked_notice(),
     ]
     for i, notice in enumerate(notices, start=1):
         notice["id"] = i
