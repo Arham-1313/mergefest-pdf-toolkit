@@ -24,6 +24,7 @@
     "build": "vite build",
     "build:demo": "vite build --config demo/vite.config.js",
     "check:bundle": "node scripts/check-demo-bundle.js",
+    "check:css": "node scripts/check-css.js",
     "test": "vitest run",
     "test:a11y": "playwright test",
     "lint": "eslint .",

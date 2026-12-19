@@ -175,6 +175,8 @@ setWorkerSrc(workerSrc);
 
 `PdfThumbnail` loads the server preview when it scrolls near the screen. If no preview URL is provided or its image fails to load, it falls back to rendering the PDF in the browser.
 
+The stylesheet only styles the viewer's own elements: classes starting with `ptk-`, and PDF.js's text layer inside the viewer's pages. It sets nothing on `:root`, `body` or any other element of your page, and is about 13 kB.
+
 #### Screen readers and the keyboard
 
 `PdfViewer` can be read with a screen reader, from opening a notice to finding a row in its table:

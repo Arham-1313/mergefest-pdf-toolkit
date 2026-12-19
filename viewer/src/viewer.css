@@ -1,4 +1,4 @@
-@import "pdfjs-dist/web/pdf_viewer.css";
+@import "./textLayer.css";
 
 .ptk-viewer {
   container-type: inline-size;
