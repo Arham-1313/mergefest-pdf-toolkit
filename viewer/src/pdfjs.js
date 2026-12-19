@@ -34,13 +34,22 @@ export function setWorkerSrc(src) {
   }
 }
 
-export function loadDocument(url) {
+// onProgress, if given, is called with { loaded, total } in bytes while the
+// file downloads. total can be 0 or missing when the server doesn't say how
+// big the file is.
+export function loadDocument(url, { onProgress } = {}) {
   let destroyed = false;
   let innerTask = null;
 
   const promise = getPdfjs().then((pdfjs) => {
     if (destroyed) return undefined;
     innerTask = pdfjs.getDocument({ url });
+    if (onProgress) {
+      innerTask.onProgress = ({ loaded, total }) => {
+        // Once destroyed, a download's progress no longer matters to anyone.
+        if (!destroyed) onProgress({ loaded, total });
+      };
+    }
     return innerTask.promise;
   });
 

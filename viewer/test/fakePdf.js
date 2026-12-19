@@ -38,3 +38,19 @@ export function loadingTask(result) {
     destroy: vi.fn(),
   };
 }
+
+// A loading task the test drives by hand. Use `load` as loadDocument's mock,
+// then call report(), succeed() or fail() whenever the test wants.
+export function downloadTask() {
+  const download = { onProgress: null, destroy: vi.fn() };
+  download.promise = new Promise((resolve, reject) => {
+    download.succeed = resolve;
+    download.fail = reject;
+  });
+  download.load = (url, { onProgress } = {}) => {
+    download.onProgress = onProgress;
+    return { promise: download.promise, destroy: download.destroy };
+  };
+  download.report = (loaded, total) => download.onProgress({ loaded, total });
+  return download;
+}

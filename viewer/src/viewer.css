@@ -91,6 +91,20 @@
   gap: 4px;
 }
 
+/* The page box: looks like the old "3 / 12" text until you click it. */
+.ptk-page-input {
+  box-sizing: content-box;
+  min-width: 1ch;
+  padding: 2px 4px;
+  border: 1px solid var(--ptk-border);
+  border-radius: 4px;
+  background: var(--ptk-toolbar-background);
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
 .ptk-spacer {
   flex: 1 1 auto;
   min-width: 0;
@@ -379,6 +393,12 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  touch-action: pan-x pan-y;
+}
+
+.ptk-scroll-pinching {
+  touch-action: none;
+  overflow: hidden;
 }
 
 .ptk-pages {
@@ -462,6 +482,55 @@
   padding: 48px 16px;
   text-align: center;
   color: var(--ptk-muted-text);
+}
+
+.ptk-progress {
+  width: min(320px, 80%);
+  height: 6px;
+  margin: 0 auto 12px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--ptk-border);
+}
+
+.ptk-progress-bar {
+  height: 100%;
+  background: var(--ptk-muted-text);
+  transition: width 0.2s;
+}
+
+/* Without a known size, a short bar slides along instead of a wrong percentage. */
+.ptk-progress-unknown {
+  width: 30%;
+  animation: ptk-progress-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes ptk-progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ptk-progress-bar {
+    transition: none;
+  }
+  .ptk-progress-unknown {
+    width: 100%;
+    animation: none;
+  }
+}
+
+.ptk-retry {
+  width: max-content;
+  min-width: max-content;
+  margin-top: 12px;
+  padding: 0 12px;
+  border-color: var(--ptk-border);
+  font-size: 14px;
 }
 
 .ptk-thumbnail {

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../demo/App.jsx";
 
 vi.mock("../src/index.js", () => ({
+  PdfCompare: ({ oldTitle }) => <section aria-label="Comparison">{oldTitle}</section>,
   PdfThumbnail: () => null,
   PdfViewer: ({ title, initialPage, onPageChange }) => (
     <section aria-label="Open PDF">
@@ -99,5 +100,59 @@ describe("shareable demo URLs", () => {
     unmount();
     render(<App />);
     await waitFor(() => expect(screen.getByText("Older notice, initial page 3")).toBeVisible());
+  });
+});
+
+describe("phone layout", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: true })),
+    );
+  });
+
+  const layout = () => document.querySelector(".demo");
+
+  it("starts on the list and returns to it with Back", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const notice = await screen.findByRole("button", { name: /Library rules/ });
+    expect(layout()).not.toHaveClass("viewing");
+    expect(window.location.hash).toBe("");
+
+    await user.click(notice);
+    expect(layout()).toHaveClass("viewing");
+
+    await user.click(screen.getByRole("button", { name: /Back/ }));
+    await waitFor(() => expect(layout()).not.toHaveClass("viewing"));
+    expect(window.location.hash).toBe("");
+  });
+
+  it("goes back to the list from a shared link", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "#notice=2&page=1");
+    render(<App />);
+    await screen.findByText("Library rules, initial page 1");
+    expect(layout()).toHaveClass("viewing");
+
+    await user.click(screen.getByRole("button", { name: /Back/ }));
+    expect(layout()).not.toHaveClass("viewing");
+    expect(window.location.hash).toBe("");
+  });
+
+  it("opens a comparison full screen and returns to the list", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole("button", { name: /Library rules/ });
+
+    await user.selectOptions(screen.getByLabelText("Old notice"), "/exam.pdf");
+    await user.selectOptions(screen.getByLabelText("New notice"), "/library.pdf");
+    await user.click(screen.getByRole("button", { name: "Compare" }));
+    expect(screen.getByLabelText("Comparison")).toBeVisible();
+    expect(layout()).toHaveClass("viewing");
+
+    await user.click(screen.getByRole("button", { name: /Back/ }));
+    expect(layout()).not.toHaveClass("viewing");
+    expect(screen.queryByLabelText("Comparison")).toBeNull();
   });
 });

@@ -1,5 +1,20 @@
+import django
+from django.contrib.contenttypes.fields import GenericForeignKey
+from django.contrib.contenttypes.models import ContentType
 from django.core.validators import FileExtensionValidator
 from django.db import models
+from django.db.models import Q
+
+
+def check_constraint(condition, name):
+    """A CheckConstraint on every Django version we support.
+
+    Django 5.1 renamed the argument from `check` to `condition`, and 6.0
+    removes `check`. Omniport is on 4.1, so we need both.
+    """
+    if django.VERSION >= (5, 1):
+        return models.CheckConstraint(condition=condition, name=name)
+    return models.CheckConstraint(check=condition, name=name)
 
 
 class Document(models.Model):
@@ -46,13 +61,57 @@ class Document(models.Model):
         return self.pages.exclude(text="").exists()
 
 
+class IndexedFile(models.Model):
+    """A PDF stored on another app's object, such as a notice's attachment.
+
+    Apps register their models with pdf_toolkit.registry, and the file stays
+    where it is. This keeps what's needed to search it: its pages' text,
+    which file it was, and when.
+    """
+
+    content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE)
+    # Registered models must have an integer primary key (registry.register checks).
+    object_id = models.PositiveBigIntegerField()
+    content_object = GenericForeignKey("content_type", "object_id")
+    field_name = models.CharField(max_length=100)
+    # The file's name when it was indexed, so saving the object again with the
+    # same file doesn't extract the text again.
+    file_name = models.CharField(max_length=500)
+    # SHA-256 of the file the pages came from. Storage that overwrites files (S3 does by default)
+    # keeps the name when the content changes, so the name alone can't say the file is unchanged.
+    file_sha256 = models.CharField("SHA-256 of the indexed file", max_length=64, blank=True)
+    # What search sorts by, newest first, next to Document.uploaded_at.
+    date = models.DateTimeField()
+    page_count = models.PositiveIntegerField(default=0)
+    indexed_at = models.DateTimeField(null=True, blank=True)
+    index_error = models.TextField(blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["content_type", "object_id", "field_name"],
+                name="pdf_toolkit_unique_indexed_file",
+            ),
+        ]
+        indexes = [models.Index(fields=["content_type", "object_id"])]
+
+    def __str__(self):
+        return f"{self.content_type.app_label}.{self.content_type.model} {self.object_id}"
+
+
 class Page(models.Model):
     class Source(models.TextChoices):
         PDF = "pdf", "From the PDF"
         OCR = "ocr", "From OCR"
         MISSING = "missing", "Missing"
 
-    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name="pages")
+    # A page belongs to a Document, or to an IndexedFile: exactly one of them.
+    document = models.ForeignKey(
+        Document, on_delete=models.CASCADE, related_name="pages", null=True, blank=True
+    )
+    indexed_file = models.ForeignKey(
+        IndexedFile, on_delete=models.CASCADE, related_name="pages", null=True, blank=True
+    )
     number = models.PositiveIntegerField()
     text = models.TextField(blank=True)
     # How the text was found, and why it couldn't be if it's missing.
@@ -63,7 +122,16 @@ class Page(models.Model):
         ordering = ["document", "number"]
         constraints = [
             models.UniqueConstraint(fields=["document", "number"], name="pdf_toolkit_unique_page"),
+            models.UniqueConstraint(
+                fields=["indexed_file", "number"], name="pdf_toolkit_unique_indexed_page"
+            ),
+            check_constraint(
+                Q(document__isnull=False, indexed_file__isnull=True)
+                | Q(document__isnull=True, indexed_file__isnull=False),
+                name="pdf_toolkit_page_has_one_owner",
+            ),
         ]
 
     def __str__(self):
-        return f"{self.document}, page {self.number}"
+        owner = self.document if self.document_id else self.indexed_file
+        return f"{owner}, page {self.number}"

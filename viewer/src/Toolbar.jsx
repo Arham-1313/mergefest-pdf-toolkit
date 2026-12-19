@@ -23,6 +23,52 @@ function guard(unavailable, action) {
   };
 }
 
+// Only whole numbers count. Anything else puts the current page back.
+const WHOLE_NUMBER = /^\s*-?\d+\s*$/;
+let nextPageBoxId = 0;
+
+function PageBox({ page, pageCount, onGoToPage }) {
+  const [draft, setDraft] = React.useState(null);
+  const input = React.useRef(null);
+  // useId needs React 18, and the viewer still supports 16.8.
+  const [labelId] = React.useState(() => `ptk-page-label-${(nextPageBoxId += 1)}`);
+
+  // After Enter or Escape the box keeps focus and shows the page again,
+  // selected, so the next number can be typed straight over it.
+  React.useEffect(() => {
+    if (draft === null && document.activeElement === input.current) input.current.select();
+  }, [draft, page]);
+
+  function done(jump) {
+    if (jump && WHOLE_NUMBER.test(draft ?? "")) onGoToPage(Number(draft));
+    setDraft(null);
+  }
+
+  return (
+    <span className="ptk-page-number">
+      <input
+        ref={input}
+        className="ptk-page-input"
+        type="text"
+        inputMode="numeric"
+        aria-label="Page"
+        aria-describedby={labelId}
+        size={String(pageCount).length}
+        value={draft ?? String(page)}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") done(true);
+          if (event.key === "Escape") done(false);
+        }}
+        onBlur={() => setDraft(null)}
+      />
+      <span aria-hidden="true">{` / ${pageCount}`}</span>
+      <span id={labelId} hidden>{`Page ${page} of ${pageCount}`}</span>
+    </span>
+  );
+}
+
 export default function Toolbar({
   title,
   compact = false,
@@ -35,6 +81,7 @@ export default function Toolbar({
   fileName,
   onPrevious,
   onNext,
+  onGoToPage,
   onZoomIn,
   onZoomOut,
   onFitPage,
@@ -61,10 +108,13 @@ export default function Toolbar({
             <path d="m15 18-6-6 6-6" />
           </svg>
         </button>
-        <span className="ptk-page-number">
-          <span aria-hidden="true">{ready ? `${page} / ${pageCount}` : "–"}</span>
-          {ready && <span className="ptk-visually-hidden">{`Page ${page} of ${pageCount}`}</span>}
-        </span>
+        {ready ? (
+          <PageBox page={page} pageCount={pageCount} onGoToPage={onGoToPage} />
+        ) : (
+          <span className="ptk-page-number" aria-hidden="true">
+            –
+          </span>
+        )}
         <button
           type="button"
           className="ptk-button"

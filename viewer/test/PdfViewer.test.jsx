@@ -12,7 +12,7 @@ import {
 } from "../src/layout.js";
 import PdfViewer from "../src/PdfViewer.jsx";
 import { loadDocument, renderTextLayer } from "../src/pdfjs.js";
-import { fakePdf, loadingTask } from "./fakePdf.js";
+import { downloadTask, fakePdf, loadingTask } from "./fakePdf.js";
 
 vi.mock("../src/pdfjs.js", () => ({
   loadDocument: vi.fn(),
@@ -33,6 +33,11 @@ vi.mock("../src/pdfjs.js", () => ({
 const canvasOf = (number) => document.querySelector(`[data-page="${number}"] > canvas`);
 const status = () => document.querySelector('[role="status"]');
 
+// The page box in the toolbar. Its description says where you are.
+const pageBox = () => screen.getByRole("textbox", { name: "Page" });
+const findPage = (label) => screen.findByRole("textbox", { name: "Page", description: label });
+const expectPage = (label) => expect(pageBox()).toHaveAccessibleDescription(label);
+
 const PAGE = { width: 600, height: 800, text: "Sample notice text" };
 
 let pdf;
@@ -49,18 +54,18 @@ describe("PdfViewer", () => {
     render(<PdfViewer url="/notice.pdf" />);
 
     expect(screen.getByText("Loading…")).toBeInTheDocument();
-    expect(await screen.findByText("1 / 3")).toBeInTheDocument();
+    await findPage("Page 1 of 3");
     expect(screen.getAllByRole("group").map((page) => page.getAttribute("aria-label"))).toEqual([
       "Page 1 of 3",
       "Page 2 of 3",
       "Page 3 of 3",
     ]);
-    expect(loadDocument).toHaveBeenCalledWith("/notice.pdf");
+    expect(loadDocument).toHaveBeenCalledWith("/notice.pdf", expect.anything());
   });
 
   it("draws the pages near the screen", async () => {
     render(<PdfViewer url="/notice.pdf" />);
-    await screen.findByText("1 / 3");
+    await findPage("Page 1 of 3");
 
     await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
   });
@@ -68,7 +73,7 @@ describe("PdfViewer", () => {
   it("builds text layers for the pages near the screen and three more either side", async () => {
     pdf = fakePdf(Array(12).fill(PAGE));
     render(<PdfViewer url="/notice.pdf" />);
-    await screen.findByText("1 / 12");
+    await findPage("Page 1 of 12");
 
     // Pages 1 and 2 are near the screen (800px tall in tests), so 1 to 5 get text.
     await waitFor(() => expect(pdf.pages[4].getTextContent).toHaveBeenCalled());
@@ -124,7 +129,7 @@ describe("PdfViewer", () => {
     const user = userEvent.setup();
     const onPageChange = vi.fn();
     render(<PdfViewer url="/notice.pdf" onPageChange={onPageChange} />);
-    await screen.findByText("1 / 3");
+    await findPage("Page 1 of 3");
 
     expect(screen.getByLabelText("Previous page")).toHaveAttribute("aria-disabled", "true");
 
@@ -132,7 +137,7 @@ describe("PdfViewer", () => {
     expect(status()).toHaveTextContent("Page 2 of 3");
     await user.click(screen.getByLabelText("Next page"));
 
-    expect(screen.getByText("3 / 3")).toBeInTheDocument();
+    expectPage("Page 3 of 3");
     expect(status()).toHaveTextContent("Page 3 of 3");
     // On the last page Next can't be used, but keeps focus.
     expect(screen.getByLabelText("Next page")).toHaveAttribute("aria-disabled", "true");
@@ -141,7 +146,58 @@ describe("PdfViewer", () => {
     expect(onPageChange.mock.calls).toEqual([[2], [3]]);
 
     await user.click(screen.getByLabelText("Previous page"));
-    expect(screen.getByText("2 / 3")).toBeInTheDocument();
+    expectPage("Page 2 of 3");
+  });
+
+  it("jumps to the page typed in the page box", async () => {
+    const user = userEvent.setup();
+    const onPageChange = vi.fn();
+    render(<PdfViewer url="/notice.pdf" onPageChange={onPageChange} />);
+    await findPage("Page 1 of 3");
+    const box = pageBox();
+
+    await user.clear(box);
+    await user.type(box, "3{Enter}");
+    expectPage("Page 3 of 3");
+    expect(box).toHaveValue("3");
+    expect(onPageChange).toHaveBeenLastCalledWith(3);
+    expect(status()).toHaveTextContent("Page 3 of 3");
+    // Focus stays in the box, with the number selected to type over.
+    expect(box).toHaveFocus();
+    expect([box.selectionStart, box.selectionEnd]).toEqual([0, 1]);
+
+    // Below 1 goes to the first page, above the count to the last.
+    await user.keyboard("0{Enter}");
+    expectPage("Page 1 of 3");
+    await user.keyboard("99{Enter}");
+    expectPage("Page 3 of 3");
+    expect(box).toHaveValue("3");
+
+    // Anything that isn't a whole number puts the current page back.
+    for (const junk of ["abc", "2.5", ""]) {
+      await user.clear(box);
+      if (junk) await user.type(box, junk);
+      await user.keyboard("{Enter}");
+      expect(box).toHaveValue("3");
+      expect(box).toHaveFocus();
+    }
+
+    // Escape puts the page back too, and keeps focus.
+    await user.keyboard("2{Escape}");
+    expect(box).toHaveValue("3");
+    expect(box).toHaveFocus();
+
+    // Leaving the box without pressing Enter changes nothing.
+    await user.clear(box);
+    await user.type(box, "2");
+    await user.tab();
+    expect(box).toHaveValue("3");
+    expectPage("Page 3 of 3");
+
+    // The box still follows the page while scrolling.
+    fireEvent.scroll(document.querySelector(".ptk-scroll"), { target: { scrollTop: 0 } });
+    expectPage("Page 1 of 3");
+    expect(box).toHaveValue("1");
   });
 
   it("can be used with only the keyboard, and zooming keeps focus", async () => {
@@ -164,7 +220,7 @@ describe("PdfViewer", () => {
 
   it("says the title and length once the document opens", async () => {
     render(<PdfViewer url="/notice.pdf" title="Exam schedule" />);
-    await screen.findByText("1 / 3");
+    await findPage("Page 1 of 3");
     expect(status()).toHaveTextContent("Exam schedule, 3 pages");
   });
 
@@ -172,26 +228,26 @@ describe("PdfViewer", () => {
     const user = userEvent.setup();
     pdf = fakePdf(Array(12).fill(PAGE));
     render(<PdfViewer url="/notice.pdf" />);
-    await screen.findByText("1 / 12");
+    await findPage("Page 1 of 12");
 
     await user.click(screen.getByRole("button", { name: "Go to page 6" }));
 
-    expect(screen.getByText("6 / 12")).toBeInTheDocument();
+    expectPage("Page 6 of 12");
     await waitFor(() => expect(pdf.pages[5].getTextContent).toHaveBeenCalled());
     expect(screen.getByRole("group", { name: "Page 6 of 12" })).toBeInTheDocument();
   });
 
   it("updates the page number while scrolling", async () => {
     render(<PdfViewer url="/notice.pdf" />);
-    await screen.findByText("1 / 3");
+    await findPage("Page 1 of 3");
     const scroller = document.querySelector(".ptk-scroll");
 
     // Page 2 starts at 12 + 800 + 12 = 824.
     fireEvent.scroll(scroller, { target: { scrollTop: 600 } });
-    expect(screen.getByText("2 / 3")).toBeInTheDocument();
+    expectPage("Page 2 of 3");
 
     fireEvent.scroll(scroller, { target: { scrollTop: 0 } });
-    expect(screen.getByText("1 / 3")).toBeInTheDocument();
+    expectPage("Page 1 of 3");
   });
 
   it("zooms in and out in steps", async () => {
@@ -236,7 +292,7 @@ describe("PdfViewer", () => {
   describe("title", () => {
     it("shows nothing and isn't a named region without the prop", async () => {
       render(<PdfViewer url="/notice.pdf" />);
-      await screen.findByText("1 / 3");
+      await findPage("Page 1 of 3");
 
       expect(document.querySelector(".ptk-title")).toBeNull();
       expect(document.querySelector(".ptk-viewer")).not.toHaveAttribute("role");
@@ -262,7 +318,7 @@ describe("PdfViewer", () => {
 
     it("shows nothing for a blank title", async () => {
       render(<PdfViewer url="/notice.pdf" title={"  \n "} />);
-      await screen.findByText("1 / 3");
+      await findPage("Page 1 of 3");
 
       expect(document.querySelector(".ptk-title")).toBeNull();
       expect(document.querySelector(".ptk-viewer")).not.toHaveAttribute("role");
@@ -289,7 +345,7 @@ describe("PdfViewer", () => {
     it("shows nothing when the PDF has no title, or a blank one", async () => {
       pdf = fakePdf([PAGE], { info: { Title: "   " } });
       render(<PdfViewer url="/notice.pdf" title />);
-      await screen.findByText("1 / 1");
+      await findPage("Page 1 of 1");
       await waitFor(() => expect(pdf.getMetadata).toHaveBeenCalled());
       await act(async () => {});
 
@@ -300,7 +356,7 @@ describe("PdfViewer", () => {
     it("shows nothing when the metadata can't be read", async () => {
       pdf.getMetadata.mockRejectedValue(new Error("Bad XMP"));
       render(<PdfViewer url="/notice.pdf" title />);
-      await screen.findByText("1 / 3");
+      await findPage("Page 1 of 3");
       await act(async () => {});
 
       expect(document.querySelector(".ptk-title")).toBeNull();
@@ -322,7 +378,7 @@ describe("PdfViewer", () => {
       rerender(<PdfViewer url="/second.pdf" title />);
 
       expect(screen.queryByText("Exam schedule")).toBeNull();
-      await screen.findByText("1 / 2");
+      await findPage("Page 1 of 2");
       expect(screen.queryByText("Exam schedule")).toBeNull();
       expect(document.querySelector(".ptk-title")).toBeNull();
 
@@ -401,14 +457,14 @@ describe("PdfViewer", () => {
   it("starts again when the URL changes", async () => {
     const user = userEvent.setup();
     const { rerender } = render(<PdfViewer url="/first.pdf" />);
-    await screen.findByText("1 / 3");
+    await findPage("Page 1 of 3");
     await user.click(screen.getByLabelText("Next page"));
 
     pdf = fakePdf([PAGE]);
     rerender(<PdfViewer url="/second.pdf" />);
 
-    expect(await screen.findByText("1 / 1")).toBeInTheDocument();
-    expect(loadDocument).toHaveBeenLastCalledWith("/second.pdf");
+    await findPage("Page 1 of 1");
+    expect(loadDocument).toHaveBeenLastCalledWith("/second.pdf", expect.anything());
   });
 
   it("stops loading when it goes away", async () => {
@@ -443,7 +499,7 @@ describe("PdfViewer", () => {
 
     render(<PdfViewer url="/mixed.pdf" />);
 
-    expect(await screen.findByText("1 / 2")).toBeInTheDocument();
+    await findPage("Page 1 of 2");
     expect(screen.getByLabelText(/^Page 2 of 2/)).toHaveStyle({ width: "600px", height: "800px" });
 
     await act(async () => {
@@ -493,7 +549,7 @@ describe("PdfViewer", () => {
     try {
       render(<PdfViewer url="/mixed-300.pdf" initialPage={150} />);
 
-      expect(await screen.findByText("150 / 300")).toBeInTheDocument();
+      await findPage("Page 150 of 300");
 
       await act(async () => {
         resolveRest();
@@ -514,7 +570,7 @@ describe("PdfViewer", () => {
       });
       const scroller = document.querySelector(".ptk-scroll");
       expect(scroller.scrollTop).toBe(expectedLayout[149].top - PAGE_GAP);
-      expect(screen.getByText("150 / 300")).toBeInTheDocument();
+      expectPage("Page 150 of 300");
     } finally {
       if (origWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", origWidth);
       else delete HTMLElement.prototype.clientWidth;
@@ -529,7 +585,7 @@ describe("PdfViewer", () => {
     });
 
     render(<PdfViewer url="/notice.pdf" />);
-    await screen.findByText("1 / 3");
+    await findPage("Page 1 of 3");
 
     expect(screen.queryByLabelText("Full screen")).not.toBeInTheDocument();
   });
@@ -542,7 +598,7 @@ describe("PdfViewer", () => {
     });
 
     const { container } = render(<PdfViewer url="/notice.pdf" />);
-    await screen.findByText("1 / 3");
+    await findPage("Page 1 of 3");
 
     const viewer = container.firstChild;
     let currentFullscreen = null;
@@ -569,7 +625,7 @@ describe("PdfViewer", () => {
   });
   it("applies the theme prop", async () => {
     const { container, rerender } = render(<PdfViewer url="/notice.pdf" />);
-    await screen.findByText("1 / 3");
+    await findPage("Page 1 of 3");
     expect(container.firstChild).toHaveAttribute("data-theme", "auto");
 
     rerender(<PdfViewer url="/notice.pdf" theme="dark" />);
@@ -666,7 +722,7 @@ describe("PdfViewer", () => {
   it("releases off-screen canvases on a 50-page PDF so memory stays bounded", async () => {
     pdf = fakePdf(Array(50).fill(PAGE));
     render(<PdfViewer url="/long.pdf" />);
-    await screen.findByText("1 / 50");
+    await findPage("Page 1 of 50");
 
     await waitFor(() => expect(canvasOf(1).width).toBeGreaterThan(0));
 
@@ -778,5 +834,382 @@ describe("PdfViewer", () => {
     const pageCanvas = canvasOf(1);
     expect(pageCanvas.width).toBe(600);
     expect(pageCanvas.height).toBe(800);
+  });
+
+  it("shows how much of the PDF has downloaded", async () => {
+    const download = downloadTask();
+    loadDocument.mockImplementation(download.load);
+
+    render(<PdfViewer url="/notice.pdf" />);
+    download.report(40_000, 100_000);
+
+    const bar = await screen.findByRole("progressbar", { name: "Downloading the PDF" });
+    expect(bar).toHaveAttribute("aria-valuenow", "40");
+    expect(bar).toHaveAttribute("aria-valuemin", "0");
+    expect(bar).toHaveAttribute("aria-valuemax", "100");
+    expect(screen.getByText("Downloading… 40%")).toBeInTheDocument();
+  });
+
+  it("shows the megabytes downloaded when the size isn't known", async () => {
+    const download = downloadTask();
+    loadDocument.mockImplementation(download.load);
+
+    render(<PdfViewer url="/notice.pdf" />);
+    download.report(3.25 * 1024 * 1024, 0);
+
+    const bar = await screen.findByRole("progressbar", { name: "Downloading the PDF" });
+    expect(bar).not.toHaveAttribute("aria-valuenow");
+    expect(bar).toHaveAttribute("aria-valuetext", "Downloaded 3.2 MB");
+    expect(screen.getByText("Downloaded 3.2 MB")).toBeInTheDocument();
+  });
+
+  it("tries again after a failed download, as often as needed", async () => {
+    const attempts = [downloadTask(), downloadTask(), downloadTask()];
+    attempts.forEach((download) => loadDocument.mockImplementationOnce(download.load));
+    const user = userEvent.setup();
+
+    render(<PdfViewer url="/notice.pdf" />);
+    attempts[0].report(50, 100);
+    expect(await screen.findByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
+
+    attempts[0].fail(new Error("Network error"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't open this PDF. Network error",
+    );
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    attempts[1].fail(new Error("Network error"));
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+
+    // A late report from the first attempt mustn't show on the third.
+    attempts[0].report(90, 100);
+    attempts[2].report(20, 100);
+    expect(await screen.findByRole("progressbar")).toHaveAttribute("aria-valuenow", "20");
+
+    attempts[2].succeed(pdf);
+    await findPage("Page 1 of 3");
+    expect(loadDocument).toHaveBeenCalledTimes(3);
+  });
+
+  it("never shows an earlier URL's progress", async () => {
+    const first = downloadTask();
+    const second = downloadTask();
+    loadDocument.mockImplementationOnce(first.load).mockImplementationOnce(second.load);
+
+    const { rerender } = render(<PdfViewer url="/first.pdf" />);
+    first.report(70, 100);
+    expect(await screen.findByRole("progressbar")).toHaveAttribute("aria-valuenow", "70");
+
+    rerender(<PdfViewer url="/second.pdf" />);
+    first.report(80, 100);
+    second.report(20, 100);
+    await waitFor(() =>
+      expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "20"),
+    );
+  });
+
+  it("doesn't re-render the viewer for every progress report", async () => {
+    const download = downloadTask();
+    loadDocument.mockImplementation(download.load);
+    const onRender = vi.fn();
+    render(
+      <React.Profiler id="viewer" onRender={onRender}>
+        <PdfViewer url="/notice.pdf" />
+      </React.Profiler>,
+    );
+    const rendersBefore = onRender.mock.calls.length;
+
+    // 300 reports over 30 frames, from 0% to just under 3%.
+    for (let frame = 0; frame < 30; frame += 1) {
+      for (let i = 0; i < 10; i += 1) download.report(frame * 10 + i, 10_000);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    }
+
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "2");
+    expect(onRender.mock.calls.length - rendersBefore).toBeLessThan(10);
+  });
+
+  describe("pinch-to-zoom and Ctrl+wheel zoom", () => {
+    function pointerEvent(type, { pointerId, clientX, clientY, pointerType = "touch" }) {
+      const event = new MouseEvent(type, {
+        clientX,
+        clientY,
+        bubbles: true,
+        cancelable: true,
+      });
+      Object.defineProperty(event, "pointerId", { value: pointerId });
+      Object.defineProperty(event, "pointerType", { value: pointerType });
+      return event;
+    }
+
+    function clearRenderMocks() {
+      pdf.getPage.mockClear();
+      pdf.pages.forEach((page) => page.render.mockClear());
+    }
+
+    it("previews pinch zoom smoothly and re-renders PDF.js once on release", async () => {
+      render(<PdfViewer url="/notice.pdf" />);
+      await screen.findByText("100%");
+      await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
+      clearRenderMocks();
+
+      const scroller = document.querySelector(".ptk-scroll");
+      vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+        left: 0,
+        top: 0,
+        width: 800,
+        height: 800,
+        right: 800,
+        bottom: 800,
+      });
+
+      fireEvent(
+        scroller,
+        pointerEvent("pointerdown", { pointerId: 1, clientX: 200, clientY: 200 }),
+      );
+      fireEvent(
+        scroller,
+        pointerEvent("pointerdown", { pointerId: 2, clientX: 300, clientY: 200 }),
+      );
+      expect(scroller).toHaveClass("ptk-scroll-pinching");
+
+      fireEvent(
+        scroller,
+        pointerEvent("pointermove", { pointerId: 2, clientX: 350, clientY: 200 }),
+      );
+      expect(screen.getByText("150%")).toBeInTheDocument();
+      const pagesEl = document.querySelector(".ptk-pages");
+      expect(pagesEl.style.transform).toContain("scale(1.5)");
+      expect(pdf.pages[0].render).not.toHaveBeenCalled();
+      expect(pdf.pages[1].render).not.toHaveBeenCalled();
+
+      // Lifting first finger commits once; lifting second finger afterward does not re-render again.
+      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 1, clientX: 200, clientY: 200 }));
+      expect(scroller).not.toHaveClass("ptk-scroll-pinching");
+      expect(pagesEl.style.transform).toBe("");
+      await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalledTimes(1));
+
+      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 2, clientX: 350, clientY: 200 }));
+      expect(pdf.pages[0].render).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("150%")).toBeInTheDocument();
+    });
+
+    it("previews multiple Ctrl+wheel and Meta+wheel ticks with CSS transform and draws pages only once after 150ms", async () => {
+      render(<PdfViewer url="/notice.pdf" />);
+      await screen.findByText("100%");
+      await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
+      clearRenderMocks();
+
+      const scroller = document.querySelector(".ptk-scroll");
+      vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+        left: 0,
+        top: 0,
+        width: 800,
+        height: 800,
+        right: 800,
+        bottom: 800,
+      });
+
+      const normalWheel = new WheelEvent("wheel", {
+        deltaY: -120,
+        ctrlKey: false,
+        bubbles: true,
+        cancelable: true,
+      });
+      scroller.dispatchEvent(normalWheel);
+      expect(normalWheel.defaultPrevented).toBe(false);
+      expect(screen.getByText("100%")).toBeInTheDocument();
+
+      const pagesEl = document.querySelector(".ptk-pages");
+
+      // Send 8 rapid Ctrl+wheel ticks within one gesture: 0 page fetches or canvas draws while moving.
+      act(() => {
+        for (let i = 0; i < 8; i += 1) {
+          const zoomWheel = new WheelEvent("wheel", {
+            deltaY: -40,
+            clientX: 400,
+            clientY: 300,
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          });
+          scroller.dispatchEvent(zoomWheel);
+          expect(zoomWheel.defaultPrevented).toBe(true);
+        }
+      });
+
+      expect(pagesEl.style.transform).toContain("scale(");
+      expect(pdf.pages[0].render).not.toHaveBeenCalled();
+      expect(pdf.pages[1].render).not.toHaveBeenCalled();
+
+      // Wait ~150ms for wheel gesture to settle and commit a single render pass.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 180));
+      });
+
+      expect(pagesEl.style.transform).toBe("");
+      expect(screen.queryByText("100%")).toBeNull();
+      await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalledTimes(1));
+
+      // Also verify Meta+wheel (macOS trackpad pinch) debounces and renders once after 150ms.
+      clearRenderMocks();
+      act(() => {
+        for (let i = 0; i < 4; i += 1) {
+          const metaWheel = new WheelEvent("wheel", {
+            deltaY: 40,
+            clientX: 400,
+            clientY: 300,
+            metaKey: true,
+            bubbles: true,
+            cancelable: true,
+          });
+          scroller.dispatchEvent(metaWheel);
+          expect(metaWheel.defaultPrevented).toBe(true);
+        }
+      });
+      expect(pagesEl.style.transform).toContain("scale(");
+      expect(pdf.pages[0].render).not.toHaveBeenCalled();
+      expect(pdf.pages[1].render).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 180));
+      });
+      await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalledTimes(1));
+    });
+
+    it("clamps pinch zoom between 50% and 400%, ignores single-finger touch, and resets cleanly on third finger or blur", async () => {
+      render(<PdfViewer url="/notice.pdf" />);
+      await screen.findByText("100%");
+      const scroller = document.querySelector(".ptk-scroll");
+      const pagesEl = document.querySelector(".ptk-pages");
+      vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+        left: 0,
+        top: 0,
+        width: 800,
+        height: 800,
+        right: 800,
+        bottom: 800,
+      });
+
+      // Single-finger touch does not trigger pinch mode or prevent default scrolling.
+      const singleDown = pointerEvent("pointerdown", { pointerId: 1, clientX: 200, clientY: 200 });
+      const singleMove = pointerEvent("pointermove", { pointerId: 1, clientX: 200, clientY: 120 });
+      fireEvent(scroller, singleDown);
+      fireEvent(scroller, singleMove);
+      expect(singleMove.defaultPrevented).toBe(false);
+      expect(scroller).not.toHaveClass("ptk-scroll-pinching");
+      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 1, clientX: 200, clientY: 120 }));
+
+      // Upper clamp at 400%
+      fireEvent(
+        scroller,
+        pointerEvent("pointerdown", { pointerId: 1, clientX: 300, clientY: 200 }),
+      );
+      fireEvent(
+        scroller,
+        pointerEvent("pointerdown", { pointerId: 2, clientX: 350, clientY: 200 }),
+      );
+      fireEvent(
+        scroller,
+        pointerEvent("pointermove", { pointerId: 2, clientX: 700, clientY: 200 }),
+      );
+      expect(screen.getByText("400%")).toBeInTheDocument();
+      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 1, clientX: 300, clientY: 200 }));
+      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 2, clientX: 700, clientY: 200 }));
+
+      // Lower clamp at 50%
+      fireEvent(
+        scroller,
+        pointerEvent("pointerdown", { pointerId: 3, clientX: 100, clientY: 200 }),
+      );
+      fireEvent(
+        scroller,
+        pointerEvent("pointerdown", { pointerId: 4, clientX: 500, clientY: 200 }),
+      );
+      fireEvent(
+        scroller,
+        pointerEvent("pointermove", { pointerId: 4, clientX: 110, clientY: 200 }),
+      );
+      expect(screen.getByText("50%")).toBeInTheDocument();
+
+      // A third touch point cancels the active pinch preview cleanly.
+      fireEvent(
+        scroller,
+        pointerEvent("pointerdown", { pointerId: 5, clientX: 250, clientY: 250 }),
+      );
+      expect(scroller).not.toHaveClass("ptk-scroll-pinching");
+      expect(pagesEl.style.transform).toBe("");
+      expect(screen.getByText("400%")).toBeInTheDocument();
+
+      // Window blur also clears any stuck gesture preview.
+      fireEvent(window, new Event("blur"));
+      expect(pagesEl.style.transform).toBe("");
+    });
+
+    it("captures anchor at start midpoint and restores at current midpoint when fingers drift", async () => {
+      render(<PdfViewer url="/notice.pdf" />);
+      await screen.findByText("100%");
+      const scroller = document.querySelector(".ptk-scroll");
+      Object.defineProperty(scroller, "clientWidth", { value: 624, configurable: true });
+      Object.defineProperty(scroller, "clientHeight", { value: 800, configurable: true });
+      fireEvent(window, new Event("resize"));
+      await screen.findByText("100%");
+      vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+        left: 0,
+        top: 0,
+        width: 624,
+        height: 800,
+        right: 624,
+        bottom: 800,
+      });
+
+      // Start midpoint at (300, 250) with 100px span
+      fireEvent(
+        scroller,
+        pointerEvent("pointerdown", { pointerId: 1, clientX: 250, clientY: 250 }),
+      );
+      fireEvent(
+        scroller,
+        pointerEvent("pointerdown", { pointerId: 2, clientX: 350, clientY: 250 }),
+      );
+      // Drift midpoint to (450, 350) while expanding span to 200px (200% zoom)
+      fireEvent(
+        scroller,
+        pointerEvent("pointermove", { pointerId: 1, clientX: 350, clientY: 350 }),
+      );
+      fireEvent(
+        scroller,
+        pointerEvent("pointermove", { pointerId: 2, clientX: 550, clientY: 350 }),
+      );
+      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 1, clientX: 350, clientY: 350 }));
+      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 2, clientX: 550, clientY: 350 }));
+
+      await waitFor(() => expect(screen.getByText("200%")).toBeInTheDocument());
+      expect(scroller.scrollLeft).toBe(126);
+      expect(scroller.scrollTop).toBe(138);
+    });
+    it("blocks browser pinch zoom on multi-touch touchmove and Safari gesture events", async () => {
+      render(<PdfViewer url="/notice.pdf" />);
+      await screen.findByText("100%");
+      const scroller = document.querySelector(".ptk-scroll");
+      const oneTouch = new Event("touchmove", { bubbles: true, cancelable: true });
+      Object.defineProperty(oneTouch, "touches", { value: [{ clientX: 10, clientY: 10 }] });
+      scroller.dispatchEvent(oneTouch);
+      expect(oneTouch.defaultPrevented).toBe(false);
+      const twoTouch = new Event("touchmove", { bubbles: true, cancelable: true });
+      Object.defineProperty(twoTouch, "touches", {
+        value: [
+          { clientX: 10, clientY: 10 },
+          { clientX: 50, clientY: 50 },
+        ],
+      });
+      scroller.dispatchEvent(twoTouch);
+      expect(twoTouch.defaultPrevented).toBe(true);
+      const gestureStart = new Event("gesturestart", { bubbles: true, cancelable: true });
+      scroller.dispatchEvent(gestureStart);
+      expect(gestureStart.defaultPrevented).toBe(true);
+      const gestureChange = new Event("gesturechange", { bubbles: true, cancelable: true });
+      scroller.dispatchEvent(gestureChange);
+      expect(gestureChange.defaultPrevented).toBe(true);
+    });
   });
 });

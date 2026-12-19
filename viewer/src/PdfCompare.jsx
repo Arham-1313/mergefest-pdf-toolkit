@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 
 import PdfViewer from "./PdfViewer.jsx";
 import useCompare from "./useCompare.js";
+import useDocument from "./useDocument.js";
 
 function toHighlights(changes, side, activeIndex) {
   const boxes = [];
@@ -33,7 +34,11 @@ export default function PdfCompare({
   className,
   style,
 }) {
-  const { loading, result, error } = useCompare(oldUrl, newUrl);
+  const oldDoc = useDocument(oldUrl);
+  const newDoc = useDocument(newUrl);
+  const compareKey = oldUrl && newUrl ? `${oldUrl}::${newUrl}` : null;
+  const { loading, result, error: diffError } = useCompare(oldDoc.pdf, newDoc.pdf, compareKey);
+  const error = oldDoc.error || newDoc.error || diffError;
   const [activeIndex, setActiveIndex] = useState(0);
   const [mobileSide, setMobileSide] = useState("new");
 
@@ -120,6 +125,7 @@ export default function PdfCompare({
           <div className="ptk-compare-pane-title">{oldTitle}</div>
           <PdfViewer
             url={oldUrl}
+            document={oldDoc}
             regionLabel="Old version pages"
             theme={theme}
             highlights={oldHighlights}
@@ -130,6 +136,7 @@ export default function PdfCompare({
           <div className="ptk-compare-pane-title">{newTitle}</div>
           <PdfViewer
             url={newUrl}
+            document={newDoc}
             regionLabel="New version pages"
             theme={theme}
             highlights={newHighlights}

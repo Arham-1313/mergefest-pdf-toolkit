@@ -11,7 +11,7 @@ from django.db import models, transaction
 from django.utils import timezone
 from pypdf import PdfReader
 
-from .models import Document, Page
+from .models import Document, IndexedFile, Page
 from .thumbnails import make_thumbnail
 
 logger = logging.getLogger(__name__)
@@ -461,3 +461,111 @@ def schedule_extraction(document):
         return None
 
     return index_document(document, expected_version=document.extraction_version)
+
+
+def index_object(obj, registration, *, force=False):
+    """Index the PDF in a registered object's file field, where it is.
+
+    Called after the object is saved (see registry.py), and by `manage.py
+    reindex --model`. It never raises: this runs inside the app's own save, and
+    a broken PDF mustn't stop a notice from being saved. A file that can't be
+    read is logged and kept on the IndexedFile as index_error instead. Returns
+    the IndexedFile, or None if there's no file to index or it went wrong.
+    """
+    try:
+        return _index_object(obj, registration, force)
+    except Exception:
+        logger.exception("Could not index %s %s", registration.label, obj.pk)
+        return None
+
+
+def _index_object(obj, registration, force):
+    from django.contrib.contenttypes.models import ContentType
+
+    content_type = ContentType.objects.get_for_model(registration.model)
+    fieldfile = getattr(obj, registration.file_field)
+    existing = IndexedFile.objects.filter(
+        content_type=content_type, object_id=obj.pk, field_name=registration.file_field
+    ).first()
+
+    if not fieldfile:
+        # The file was cleared: there's nothing to find any more.
+        if existing:
+            existing.delete()
+        return None
+
+    if registration.date:
+        date = registration.date(obj)
+    else:
+        date = existing.date if existing else timezone.now()
+
+    pdf_bytes = None
+    read_error = None
+    try:
+        with fieldfile.open("rb") as f:
+            pdf_bytes = f.read()
+    except Exception as exc:
+        read_error = exc
+    sha256 = hashlib.sha256(pdf_bytes).hexdigest() if pdf_bytes is not None else ""
+
+    if existing and sha256 and existing.file_sha256 == sha256 and not force:
+        # Same content as last time, e.g. only the title changed. Don't extract it again.
+        # This compares the content, not the name: storage that overwrites files keeps the
+        # name when a notice's PDF is replaced.
+        changed = []
+        if existing.date != date:
+            existing.date = date
+            changed.append("date")
+        if existing.file_name != fieldfile.name:
+            existing.file_name = fieldfile.name
+            changed.append("file_name")
+        if changed:
+            existing.save(update_fields=changed)
+        return existing
+
+    indexed = existing or IndexedFile(
+        content_type=content_type, object_id=obj.pk, field_name=registration.file_field
+    )
+    indexed.file_name = fieldfile.name
+    indexed.date = date
+    indexed.file_sha256 = sha256
+    try:
+        if read_error is not None:
+            raise read_error
+        pages = _extract(pdf_bytes).pages
+    except Exception as exc:
+        logger.warning(
+            "Could not read %s (%s %s): %s", fieldfile.name, registration.label, obj.pk, exc
+        )
+        pages = []
+        indexed.index_error = str(exc) or exc.__class__.__name__
+    else:
+        indexed.index_error = ""
+
+    with transaction.atomic():
+        indexed.page_count = len(pages)
+        indexed.indexed_at = timezone.now()
+        indexed.save()
+        indexed.pages.all().delete()
+        Page.objects.bulk_create(
+            Page(
+                indexed_file=indexed,
+                number=number,
+                text=page.text,
+                source=page.source,
+                error=page.error,
+            )
+            for number, page in enumerate(pages, start=1)
+        )
+    return indexed
+
+
+def remove_index(obj):
+    """Forget the PDFs of an object that was deleted."""
+    from django.contrib.contenttypes.models import ContentType
+
+    try:
+        content_type = ContentType.objects.get_for_model(type(obj))
+        IndexedFile.objects.filter(content_type=content_type, object_id=obj.pk).delete()
+    except Exception:
+        logger.exception("Could not remove the index of %s %s", type(obj).__name__, obj.pk)

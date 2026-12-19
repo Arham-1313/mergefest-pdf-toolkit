@@ -1,16 +1,30 @@
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
-from pdf_toolkit.extraction import KEPT_OCR_NOTE, schedule_extraction
-from pdf_toolkit.models import Document, Page
+from pdf_toolkit import registry
+from pdf_toolkit.extraction import KEPT_OCR_NOTE, index_object, schedule_extraction
+from pdf_toolkit.models import Document, IndexedFile, Page
 
 
 class Command(BaseCommand):
-    help = "Extract the text of documents again, e.g. after the extraction code changed."
+    help = (
+        "Extract the text of documents again, e.g. after the extraction code changed. "
+        "With --model, the PDFs of a registered app model instead."
+    )
 
     def add_arguments(self, parser):
-        parser.add_argument("ids", nargs="*", type=int, help="Document IDs. Leave out for all.")
+        parser.add_argument("ids", nargs="*", type=int, help="IDs. Leave out for all.")
+        parser.add_argument(
+            "--model",
+            metavar="APP.MODEL",
+            help="A model registered with pdf_toolkit.registry, e.g. noticeboard.notice. "
+            "Also catches up on changes made without signals, like queryset.update().",
+        )
 
-    def handle(self, *args, ids, **options):
+    def handle(self, *args, ids, model=None, **options):
+        if model:
+            self.reindex_model(model, ids)
+            return
+
         documents = Document.objects.all()
         if ids:
             documents = documents.filter(pk__in=ids)
@@ -39,3 +53,40 @@ class Command(BaseCommand):
                         f"OCR isn't available, so {kept} page(s) kept the text OCR found earlier."
                     )
                 )
+
+    def reindex_model(self, label, ids):
+        registration = registry.get_by_label(label)
+        if registration is None:
+            raise CommandError(f"{label} isn't registered with pdf_toolkit.")
+
+        objects = registration.model._default_manager.all()
+        if ids:
+            objects = objects.filter(pk__in=ids)
+
+        done = failed = 0
+        seen = set()
+        for obj in objects.iterator():
+            seen.add(obj.pk)
+            indexed = index_object(obj, registration, force=True)
+            if indexed is not None and indexed.index_error:
+                failed += 1
+                self.stderr.write(f"{obj.pk} {registration.title(obj)}: {indexed.index_error}")
+            elif indexed is not None:
+                done += 1
+
+        # Objects deleted without a signal (bulk deletes) still have an index.
+        if not ids:
+            from django.contrib.contenttypes.models import ContentType
+
+            content_type = ContentType.objects.get_for_model(registration.model)
+            stale = IndexedFile.objects.filter(content_type=content_type).exclude(
+                object_id__in=seen
+            )
+            removed, _ = stale.delete()
+        else:
+            removed = 0
+
+        self.stdout.write(
+            f"Re-indexed {done} {registration.label} file(s), {failed} failed"
+            + (f", removed {removed} for deleted objects." if removed else ".")
+        )

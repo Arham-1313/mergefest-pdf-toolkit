@@ -3,7 +3,7 @@ from django.contrib import admin, messages
 from django.db.models import Count, Exists, OuterRef, Q
 
 from .extraction import schedule_extraction, use_celery
-from .models import Document, Page
+from .models import Document, IndexedFile, Page
 from .validators import validate_pdf_upload
 
 
@@ -167,3 +167,31 @@ class DocumentAdmin(admin.ModelAdmin):
             self.message_user(request, f"Failed: {', '.join(failed)}", messages.WARNING)
         else:
             self.message_user(request, f"Extracted text from {queryset.count()} document(s).")
+
+
+@admin.register(IndexedFile)
+class IndexedFileAdmin(admin.ModelAdmin):
+    """The PDFs of registered app models. They're managed through those apps."""
+
+    list_display = ["__str__", "field_name", "page_count", "date", "indexed_at", "failed"]
+    list_filter = ["content_type"]
+    readonly_fields = [
+        "content_type",
+        "object_id",
+        "field_name",
+        "file_name",
+        "date",
+        "page_count",
+        "indexed_at",
+        "index_error",
+    ]
+
+    @admin.display(boolean=True, description="Extraction failed")
+    def failed(self, obj):
+        return bool(obj.index_error)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False

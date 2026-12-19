@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { diffTokens, extractPageWordTokens } from "./diff.js";
 import diffSource from "./diff.js?raw";
 import workerSource from "./diffWorker.js?raw";
-import { loadDocument } from "./pdfjs.js";
 
 async function extractAllTokens(pdf, isCancelled) {
   const tokens = [];
@@ -53,7 +52,7 @@ function runDiff(oldTokens, newTokens) {
   });
 }
 
-export default function useCompare(oldUrl, newUrl) {
+export default function useCompare(oldPdf, newPdf, key) {
   const [state, setState] = useState({
     key: null,
     loading: true,
@@ -61,22 +60,16 @@ export default function useCompare(oldUrl, newUrl) {
     error: null,
   });
 
-  const key = oldUrl && newUrl ? `${oldUrl}::${newUrl}` : null;
-
   useEffect(() => {
-    if (!oldUrl || !newUrl) return undefined;
+    if (!oldPdf || !newPdf || !key) return undefined;
 
     let cancelled = false;
-    const oldTask = loadDocument(oldUrl);
-    const newTask = loadDocument(newUrl);
 
-    Promise.all([oldTask.promise, newTask.promise])
-      .then(async ([oldPdf, newPdf]) => {
-        if (cancelled || !oldPdf || !newPdf) return;
-        const [oldTokens, newTokens] = await Promise.all([
-          extractAllTokens(oldPdf, () => cancelled),
-          extractAllTokens(newPdf, () => cancelled),
-        ]);
+    Promise.all([
+      extractAllTokens(oldPdf, () => cancelled),
+      extractAllTokens(newPdf, () => cancelled),
+    ])
+      .then(async ([oldTokens, newTokens]) => {
         if (cancelled || !oldTokens || !newTokens) return;
         const result = await runDiff(oldTokens, newTokens);
         if (!cancelled) {
@@ -91,10 +84,8 @@ export default function useCompare(oldUrl, newUrl) {
 
     return () => {
       cancelled = true;
-      oldTask.destroy();
-      newTask.destroy();
     };
-  }, [oldUrl, newUrl, key]);
+  }, [oldPdf, newPdf, key]);
 
   if (!key || state.key !== key) {
     return { loading: Boolean(key), result: null, error: null };

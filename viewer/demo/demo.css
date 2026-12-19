@@ -145,6 +145,10 @@ body {
   cursor: pointer;
 }
 
+.demo-back {
+  display: none;
+}
+
 .demo-empty {
   padding: 48px;
   color: #59636e;
@@ -195,29 +199,42 @@ body {
   }
 }
 
+/* Phones: the list and the viewer each fill the screen. Hiding with visibility,
+   not display, keeps the list's scroll position. */
 @media (max-width: 767px) {
   .demo {
-    flex-direction: column;
-    height: auto;
-    min-height: 100%;
+    position: relative;
+  }
+
+  .demo-sidebar,
+  .demo-main {
+    position: absolute;
+    inset: 0;
   }
 
   .demo-sidebar {
-    width: 100%;
-    max-height: 40vh;
+    width: auto;
     border-right: none;
-    border-bottom: 1px solid #d1d9e0;
   }
 
   .demo-main {
-    flex: none;
-    height: 75vh;
-    min-height: 480px;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    visibility: hidden;
   }
-}
 
-@media (max-width: 767px) and (prefers-color-scheme: dark) {
-  .demo-sidebar {
-    border-bottom-color: #30363d;
+  .demo-back {
+    display: block;
+    justify-self: start;
+    padding: 10px 16px;
+  }
+
+  .demo.viewing .demo-sidebar {
+    visibility: hidden;
+  }
+
+  .demo.viewing .demo-main {
+    visibility: visible;
   }
 }

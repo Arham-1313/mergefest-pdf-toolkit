@@ -3,10 +3,12 @@ from dataclasses import dataclass
 from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
-from django.db.models import Q, TextField, Value
-from django.db.models.functions import Replace
+from django.contrib.contenttypes.models import ContentType
+from django.db.models import Model, Q, TextField, Value
+from django.db.models.functions import Coalesce, Replace
 
-from .models import Document, Page
+from . import registry
+from .models import Document, IndexedFile, Page
 
 MIN_QUERY_LENGTH = 2
 SNIPPET_RADIUS = 80
@@ -23,41 +25,100 @@ DROP_HYPHEN = ""
 
 @dataclass
 class Hit:
-    document: Document
+    # A hit is on a Document, or on a registered app's object (source and obj).
+    document: Document | None
     page: int
     snippet: str
+    source: IndexedFile | None = None
+    obj: Model | None = None
 
 
-def search_pages(query, limit=20, date_from=None, date_to=None):
-    """Find pages whose text contains the query, newest documents first.
+def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
+    """Find pages whose text contains the query, newest first.
 
-    Line breaks count as spaces, and a word split across two lines with a
-    hyphen matches with or without that hyphen. `date_from` and `date_to` keep
-    documents uploaded on those days (Indian time), both included.
+    Searches Documents and the PDFs of registered models (see registry.py)
+    together. Each sorts by its own date: when a Document was uploaded, or the
+    date its registration gives. Line breaks count as spaces, and a word split
+    across two lines with a hyphen matches with or without that hyphen.
+
+    `date_from` and `date_to` keep pages whose sort date falls on those days
+    (Indian time), both included. That is the same date the results are sorted
+    by, so a registered object is filtered by its own date, not the upload's.
+    `user` is who's searching, for registrations with visible_to.
     """
     query = " ".join(query.split())
     if len(query) < MIN_QUERY_LENGTH:
         return []
 
-    matches = Page.objects.all()
+    pages = (
+        Page.objects.all()
+        .annotate(
+            kept=_joined("text", KEEP_HYPHEN),
+            dropped=_joined("text", DROP_HYPHEN),
+            sort_date=Coalesce("document__uploaded_at", "indexed_file__date"),
+        )
+        .filter(Q(kept__icontains=query) | Q(dropped__icontains=query))
+        .filter(_visible_to(user))
+    )
     # Nothing is uploaded before date.min, and it can't be converted to UTC.
     if date_from and date_from > date.min:
         start = datetime.combine(date_from, time.min, tzinfo=IST)
-        matches = matches.filter(document__uploaded_at__gte=start)
+        pages = pages.filter(sort_date__gte=start)
     if date_to:
         end = datetime.combine(date_to, time.max, tzinfo=IST)
-        matches = matches.filter(document__uploaded_at__lte=end)
+        pages = pages.filter(sort_date__lte=end)
 
-    pages = (
-        matches.annotate(
-            kept=_joined("text", KEEP_HYPHEN),
-            dropped=_joined("text", DROP_HYPHEN),
-        )
-        .filter(Q(kept__icontains=query) | Q(dropped__icontains=query))
-        .select_related("document")
-        .order_by("-document__uploaded_at", "-document_id", "number")[:limit]
+    pages = list(
+        pages.select_related("document", "indexed_file__content_type").order_by(
+            "-sort_date", "-document_id", "-indexed_file_id", "number"
+        )[:limit]
     )
-    return [Hit(page.document, page.number, make_snippet(page.text, query)) for page in pages]
+    objects = _objects_for(pages)
+
+    hits = []
+    for page in pages:
+        snippet = make_snippet(page.text, query)
+        if page.document_id:
+            hits.append(Hit(page.document, page.number, snippet))
+            continue
+        indexed = page.indexed_file
+        obj = objects.get((indexed.content_type_id, indexed.object_id))
+        # Gone without a signal (a bulk delete, say): nothing to point to.
+        if obj is not None:
+            hits.append(Hit(None, page.number, snippet, source=indexed, obj=obj))
+    return hits
+
+
+def _visible_to(user):
+    """Pages the user may find: every Document's, and registered models' where allowed.
+
+    visible_to becomes a subquery, so it's applied in the database before the
+    limit, not afterwards to whatever happened to come back.
+    """
+    allowed = Q(document__isnull=False)
+    for registration in registry.registrations():
+        content_type = ContentType.objects.get_for_model(registration.model)
+        condition = Q(indexed_file__content_type=content_type)
+        if registration.visible_to:
+            visible = registration.visible_to(user, registration.model._default_manager.all())
+            condition &= Q(indexed_file__object_id__in=visible.values("pk"))
+        allowed |= condition
+    return allowed
+
+
+def _objects_for(pages):
+    """The registered objects the pages belong to, keyed by (content type id, id)."""
+    wanted = {}
+    for page in pages:
+        if page.indexed_file_id:
+            indexed = page.indexed_file
+            wanted.setdefault(indexed.content_type, set()).add(indexed.object_id)
+    objects = {}
+    for content_type, ids in wanted.items():
+        model = content_type.model_class()
+        for pk, obj in model._default_manager.in_bulk(ids).items():
+            objects[(content_type.id, pk)] = obj
+    return objects
 
 
 def _joined(field, hyphen):

@@ -38,7 +38,7 @@ Source = "https://github.com/IMGIITRoorkee/mergefest-pdf-toolkit"
 include = ["pdf_toolkit*"]
 
 [tool.pytest.ini_options]
-DJANGO_SETTINGS_MODULE = "demo.settings"
+DJANGO_SETTINGS_MODULE = "tests.settings"
 pythonpath = ["."]
 testpaths = ["tests"]
 

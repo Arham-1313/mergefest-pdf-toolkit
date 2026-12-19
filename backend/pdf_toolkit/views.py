@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils.text import slugify
 from django.views.decorators.http import require_GET
 
+from . import registry
 from .models import Document
 from .search import search_pages
 
@@ -103,6 +104,32 @@ def document_file(request, pk):
     return FileResponse(f, content_type="application/pdf", filename=filename)
 
 
+def object_json(hit):
+    """A search hit on a registered app's object, pointing back to that object."""
+    registration = registry.registration_for(type(hit.obj))
+    obj = hit.obj
+    if registration.file_url:
+        file_url = registration.file_url(obj)
+    else:
+        # A plain /media/ link: fine for public files, but it isn't protected
+        # by visible_to, so apps with private files should pass file_url.
+        file_url = getattr(obj, registration.file_field).url
+    return {
+        "type": registration.label,
+        "id": obj.pk,
+        "title": str(registration.title(obj)),
+        "url": registration.url(obj) if registration.url else None,
+        "fileUrl": file_url,
+        "date": hit.source.date.isoformat(),
+    }
+
+
+def hit_json(hit):
+    if hit.document is not None:
+        return {"document": document_json(hit.document), "page": hit.page, "snippet": hit.snippet}
+    return {"object": object_json(hit), "page": hit.page, "snippet": hit.snippet}
+
+
 def parse_date(request, name):
     """The date in the `name` parameter, or None if it's missing or empty."""
     value = request.GET.get(name, "")
@@ -151,13 +178,5 @@ def search(request):
             raise ValueError("'from' must not be later than 'to'.")
     except ValueError as error:
         return JsonResponse({"error": str(error)}, status=400)
-    hits = search_pages(query, date_from=date_from, date_to=date_to)
-    return JsonResponse(
-        {
-            "query": query,
-            "results": [
-                {"document": document_json(hit.document), "page": hit.page, "snippet": hit.snippet}
-                for hit in hits
-            ],
-        }
-    )
+    hits = search_pages(query, date_from=date_from, date_to=date_to, user=request.user)
+    return JsonResponse({"query": query, "results": [hit_json(hit) for hit in hits]})

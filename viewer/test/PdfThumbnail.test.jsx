@@ -171,7 +171,7 @@ it("falls back to the PDF if the server thumbnail fails", async () => {
   fireEvent.error(container.querySelector("img"));
 
   expect(await screen.findByLabelText("Page 1")).toBeInTheDocument();
-  expect(loadDocument).toHaveBeenCalledWith("/notice.pdf");
+  expect(loadDocument).toHaveBeenCalledWith("/notice.pdf", expect.anything());
   await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
 });
 
