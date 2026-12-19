@@ -1,5 +1,7 @@
 export const PAGE_GAP = 12;
 export const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+export const MIN_ZOOM = ZOOM_STEPS[0];
+export const MAX_ZOOM = ZOOM_STEPS[ZOOM_STEPS.length - 1];
 // Safely below iOS Safari's 16.7M-pixel and 4096px single-dimension limits,
 // leaving headroom for multiple nearby canvases in a 4GB mobile tab.
 export const MAX_CANVAS_PIXELS = 4_000_000;
@@ -89,9 +91,36 @@ export function zoomOut(scale) {
   return smaller.length ? smaller[smaller.length - 1] : scale;
 }
 
+export function clampScale(scale) {
+  return Math.min(Math.max(scale, MIN_ZOOM), MAX_ZOOM);
+}
+
 export function fitWidth(pageWidth, viewWidth, gap = PAGE_GAP) {
   const scale = (viewWidth - 2 * gap) / pageWidth;
-  return Math.min(Math.max(scale, ZOOM_STEPS[0]), ZOOM_STEPS[ZOOM_STEPS.length - 1]);
+  return clampScale(scale);
+}
+
+// Distance and midpoint between two touch points.
+export function pinchMetrics(p1, p2) {
+  return {
+    distance: Math.hypot(p2.x - p1.x, p2.y - p1.y),
+    center: {
+      x: (p1.x + p2.x) / 2,
+      y: (p1.y + p2.y) / 2,
+    },
+  };
+}
+
+// Clamped zoom scale after pinching from startDistance to currentDistance.
+export function pinchScale(startScale, startDistance, currentDistance) {
+  if (startDistance <= 0 || currentDistance <= 0) return clampScale(startScale);
+  return clampScale(startScale * (currentDistance / startDistance));
+}
+
+// Smooth scale step for trackpad pinch or Ctrl+wheel events.
+export function wheelZoomScale(currentScale, deltaY) {
+  const clampedDelta = Math.min(Math.max(deltaY, -240), 240);
+  return clampScale(currentScale * Math.exp(-clampedDelta * 0.002));
 }
 
 // Device pixel ratio capped so total pixels <= maxPixels and max side <= maxDimension.
@@ -157,11 +186,13 @@ export function contentSize(layout, viewWidth, gap = PAGE_GAP) {
 // index -1 denotes the space before page 1.
 export function captureAnchor(layout, viewport, gap = PAGE_GAP) {
   if (!layout.length) return null;
-  const { width, height, scrollTop = 0, scrollLeft = 0 } = viewport;
+  const { width, height, scrollTop = 0, scrollLeft = 0, focusX, focusY } = viewport;
   const size = contentSize(layout, width, gap);
+  const viewX = focusX !== undefined && width > 0 ? focusX / width : 0.5;
   // A short document can still have text at the centre. Fall back to the
   // top only when the centre is in blank space below the entire document.
-  const viewY = height / 2 > size.height ? 0 : 0.5;
+  const viewY =
+    focusY !== undefined && height > 0 ? focusY / height : height / 2 > size.height ? 0 : 0.5;
   const y = clamp(scrollTop + height * viewY, size.height);
   let index = layout.length - 1;
   while (index >= 0 && layout[index].top > y) index -= 1;
@@ -170,13 +201,14 @@ export function captureAnchor(layout, viewport, gap = PAGE_GAP) {
   const inPage = index >= 0 && y < bottom(box);
   const reference = box || layout[0];
   // margin: 0 auto centres every page in the same scrollable column.
-  const x = scrollLeft + width / 2 - size.width / 2;
+  const x = scrollLeft + width * viewX - size.width / 2;
   return {
     index,
     inPage,
     fraction: inPage ? (y - box.top) / box.height : 0,
     offset: inPage ? 0 : y - bottom(box),
     centerOffset: reference.width ? x / reference.width : 0,
+    viewX,
     viewY,
   };
 }
@@ -193,6 +225,6 @@ export function restoreAnchor(layout, anchor, viewport, gap = PAGE_GAP) {
   const x = size.width / 2 + anchor.centerOffset * reference.width;
   return {
     scrollTop: clamp(y - anchor.viewY * height, size.height - height),
-    scrollLeft: clamp(x - width / 2, size.width - width),
+    scrollLeft: clamp(x - (anchor.viewX ?? 0.5) * width, size.width - width),
   };
 }

@@ -379,6 +379,12 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  touch-action: pan-x pan-y;
+}
+
+.ptk-scroll-pinching {
+  touch-action: none;
+  overflow: hidden;
 }
 
 .ptk-pages {

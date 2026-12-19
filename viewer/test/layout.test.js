@@ -1,18 +1,22 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  MAX_CANVAS_DIMENSION,
+  MAX_CANVAS_PIXELS,
   PAGE_GAP,
   cappedPixelRatio,
   captureAnchor,
+  clampScale,
   contentSize,
   currentPage,
   fitWidth,
   layoutPages,
-  MAX_CANVAS_DIMENSION,
-  MAX_CANVAS_PIXELS,
   pagesNear,
+  pinchMetrics,
+  pinchScale,
   restoreAnchor,
   visiblePageRect,
+  wheelZoomScale,
   zoomIn,
   zoomOut,
   zoomStep,
@@ -661,6 +665,54 @@ describe("visiblePageRect", () => {
       top: 0,
       width: 380,
       height: 760,
+    });
+  });
+});
+
+describe("pinch and wheel zoom math", () => {
+  it("computes distance and midpoint between two touch points", () => {
+    expect(pinchMetrics({ x: 100, y: 200 }, { x: 160, y: 280 })).toEqual({
+      distance: 100,
+      center: { x: 130, y: 240 },
+    });
+  });
+
+  it("scales proportionally and clamps between 50% and 400%", () => {
+    expect(pinchScale(1, 100, 137)).toBeCloseTo(1.37);
+    expect(pinchScale(1, 100, 10)).toBe(0.5);
+    expect(pinchScale(2, 100, 300)).toBe(4);
+    expect(pinchScale(1.2, 0, 100)).toBe(1.2);
+    expect(clampScale(0.2)).toBe(0.5);
+    expect(clampScale(5)).toBe(4);
+  });
+
+  it("computes smooth wheel zoom steps within bounds", () => {
+    const zoomedIn = wheelZoomScale(1, -100);
+    expect(zoomedIn).toBeGreaterThan(1);
+    expect(zoomedIn).toBeLessThan(1.5);
+
+    const zoomedOut = wheelZoomScale(1, 100);
+    expect(zoomedOut).toBeLessThan(1);
+    expect(zoomedOut).toBeGreaterThan(0.5);
+
+    expect(wheelZoomScale(4, -500)).toBe(4);
+    expect(wheelZoomScale(0.5, 500)).toBe(0.5);
+  });
+
+  it("anchors at focusX/focusY via captureAnchor and restoreAnchor when zooming", () => {
+    const at1x = layoutPages([{ width: 1000, height: 1000 }], 1);
+    const at2x = layoutPages([{ width: 1000, height: 1000 }], 2);
+    const anchor = captureAnchor(at1x, {
+      width: 800,
+      height: 800,
+      scrollLeft: 200,
+      scrollTop: 300,
+      focusX: 100,
+      focusY: 200,
+    });
+    expect(restoreAnchor(at2x, anchor, { width: 800, height: 800 })).toEqual({
+      scrollLeft: 500,
+      scrollTop: 788,
     });
   });
 });
