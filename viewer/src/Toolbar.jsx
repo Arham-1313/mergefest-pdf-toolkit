@@ -163,8 +163,7 @@ export default function Toolbar({
         <button
           type="button"
           className="ptk-button"
-          onClick={onFitPage}
-          disabled={!ready}
+          {...guard(!ready, onFitPage)}
           aria-label="Fit page"
           title="Fit page"
         >
