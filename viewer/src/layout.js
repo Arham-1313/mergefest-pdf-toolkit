@@ -123,6 +123,15 @@ export function wheelZoomScale(currentScale, deltaY) {
   return clampScale(currentScale * Math.exp(-clampedDelta * 0.002));
 }
 
+// Fits the entire page inside the viewport, for both portrait and landscape pages.
+export function fitPage(pageWidth, pageHeight, viewWidth, viewHeight, gap = PAGE_GAP) {
+  const widthScale = (viewWidth - 2 * gap) / pageWidth;
+  const heightScale = (viewHeight - 2 * gap) / pageHeight;
+  const scale = Math.min(widthScale, heightScale);
+
+  return Math.min(Math.max(scale, ZOOM_STEPS[0]), ZOOM_STEPS[ZOOM_STEPS.length - 1]);
+}
+
 // Device pixel ratio capped so total pixels <= maxPixels and max side <= maxDimension.
 export function cappedPixelRatio(
   width,

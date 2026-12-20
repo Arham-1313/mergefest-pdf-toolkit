@@ -4,6 +4,7 @@ import {
   captureAnchor,
   contentSize,
   currentPage,
+  fitPage,
   fitWidth,
   layoutPages,
   PAGE_GAP,
@@ -118,6 +119,8 @@ function Viewer({
   const pageRef = useRef(1);
   const firstPage = useRef(initialPage);
   const alignInitialPage = useRef(initialPage > 1);
+  // Set by Fit page: the page to bring to the top once the new layout is drawn.
+  const fitAlignPage = useRef(null);
   const committed = useRef(null);
   const touchPoints = useRef(new Map());
   const pinchSession = useRef(null);
@@ -199,6 +202,28 @@ function Viewer({
     }
     setScroll(readScroll(el));
     changePage(target);
+  }
+
+  // Fit the page being read in the view, and show all of it from its top edge.
+  function handleFitPage() {
+    const el = scrollRef.current;
+    if (!el || !pageSizes?.length || !activeScale) return;
+    clearWheelSession();
+    pinchSession.current = null;
+    setGesturePreview(null);
+
+    const visible = currentPage(layout, el.scrollTop, viewHeight);
+    const size = pageSizes[visible - 1];
+    if (!size) return;
+    const scale = fitPage(size.width, size.height, viewWidth, viewHeight);
+    announce(`Fit page, zoom ${Math.round(scale * 100)}%`);
+
+    if (Math.abs(scale - activeScale) < 1e-4) {
+      scrollToPage(visible);
+      return;
+    }
+    fitAlignPage.current = visible;
+    setZoom({ origin: scale, scale });
   }
 
   function recordScroll(el) {
@@ -519,7 +544,13 @@ function Viewer({
       return;
 
     let anchor = null;
-    if (!previous || !previous.width || !previous.height || alignInitialPage.current) {
+    const fitTarget = fitAlignPage.current;
+    fitAlignPage.current = null;
+    if (fitTarget) {
+      const target = Math.min(Math.max(fitTarget, 1), layout.length);
+      el.scrollTop = layout[target - 1].top - PAGE_GAP;
+      changePage(target);
+    } else if (!previous || !previous.width || !previous.height || alignInitialPage.current) {
       const target = Math.min(Math.max(firstPage.current, 1), layout.length);
       el.scrollTop = layout[target - 1].top - PAGE_GAP;
       changePage(target);
@@ -665,6 +696,7 @@ function Viewer({
         onGoToPage={(number) => scrollToPage(number, { say: true })}
         onZoomIn={() => handleZoom(zoomIn(activeScale))}
         onZoomOut={() => handleZoom(zoomOut(activeScale))}
+        onFitPage={handleFitPage}
         onToggleFullscreen={toggleFullscreen}
       />
 

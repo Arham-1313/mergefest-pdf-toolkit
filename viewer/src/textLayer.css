@@ -1,0 +1,86 @@
+/* The text layer: the invisible, selectable text PDF.js lays over each page.
+
+   These are the text layer rules of pdfjs-dist/web/pdf_viewer.css (6.5.438),
+   and the only part of that stylesheet the viewer uses. The rest of it styles
+   PDF.js's own viewer app (its toolbar, dialogs, annotation editors) with
+   global rules such as `:root { color-scheme: light dark }` and `.dialog`,
+   which changed the page of any app that imported our stylesheet.
+
+   Every rule is scoped to a page of ours. `:where()` adds no specificity, so
+   the rules weigh what they do in PDF.js and viewer.css overrides them as
+   before.
+
+   Left out, because nothing here adds those classes: `.highlight` (PDF.js's
+   find bar), `.highlighting` (its highlight editor), `.endOfContent` and
+   `.selecting` (its text layer builder).
+
+   When pdfjs-dist is upgraded, test/stylesheet.test.js fails if PDF.js
+   changed its text layer rules. Copy the changes here, then update the test. */
+
+:where(.ptk-page) .textLayer {
+  color-scheme: only light;
+
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  -moz-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+:where(.ptk-page) .textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  -moz-user-select: text;
+  user-select: text;
+}
+
+:where(.ptk-page) .textLayer > :not(.markedContent),
+:where(.ptk-page) .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+:where(.ptk-page) .textLayer .markedContent {
+  display: contents;
+}
+
+:where(.ptk-page) .textLayer span[role="img"] {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+:where(.ptk-page) .textLayer ::selection {
+  background: rgba(0 0 255 / 0.25);
+  background: color-mix(in srgb, AccentColor, transparent 50%);
+  color: transparent;
+}
+
+:where(.ptk-page) .textLayer br::selection {
+  background: transparent;
+}

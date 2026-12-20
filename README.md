@@ -36,7 +36,11 @@ INSTALLED_APPS = [
 # Only logged-in users can use the API. Off by default.
 PDF_TOOLKIT_LOGIN_REQUIRED = True
 
-# The largest PDF the admin and add_pdfs accept, in MB. 25 by default.
+# Who can upload and delete documents through the API. Accepts a callable
+# or a dotted import path: fn(request) -> bool. Staff users only by default.
+PDF_TOOLKIT_CAN_MANAGE = "myapp.permissions.can_manage_notices"
+
+# The largest PDF the admin, API, and add_pdfs accept, in MB. 25 by default.
 PDF_TOOLKIT_MAX_UPLOAD_MB = 25
 
 # urls.py
@@ -48,16 +52,53 @@ urlpatterns = [
 
 Run `python manage.py migrate`, then add PDFs in the Django admin or with `python manage.py add_pdfs notice.pdf`. The text and a small first-page thumbnail are generated when a PDF is added. After changing the extraction code, run `python manage.py reindex` to rebuild both.
 
-A document's PDF is deleted from storage when the document is deleted, or when its file is replaced, once the database transaction commits and only if no other document uses the same file. `python manage.py unused_pdfs` lists PDFs under `pdf_toolkit/` that no document uses, such as ones left behind before this was added, and deletes them with `--delete`. Other files there, like thumbnails, are never listed or deleted. It leaves out files changed in the last hour, which may still be uploading; change that with `--min-age MINUTES`.
+A document's PDF is deleted from storage when the document is deleted, or when its file is replaced, once the database transaction commits and only if no other document uses the same file. Its thumbnail is deleted with it. `python manage.py unused_pdfs` lists PDFs under `pdf_toolkit/` that no document uses, such as ones left behind before this was added, and deletes them with `--delete`. Other files there, like thumbnails, are never listed or deleted. It leaves out files changed in the last hour, which may still be uploading; change that with `--min-age MINUTES`.
 
 | Endpoint | Returns |
 | --- | --- |
 | `GET documents/` | The newest documents, 50 per page. Add `?page=2` for older ones: `{"count", "next", "previous", "results": [{"id", "title", "uploadedAt", "pageCount", "fileUrl", "thumbnailUrl"}]}`; `thumbnailUrl` is `null` when no preview could be generated |
+| `POST documents/` | Upload a notice (`title` and `file` as `multipart/form-data`). Returns `201` with the document (plus `extractionStatus`), `400` with per-field `errors`, `401` if not logged in, or `403` if not allowed |
 | `GET documents/<id>/` | One document |
+| `DELETE documents/<id>/` | Delete a document and its PDF file. Returns `204`, `401` if not logged in, or `403` if not allowed |
 | `GET documents/<id>/file/` | The PDF itself |
 | `GET documents/<id>/tables/` | The tables in a document: `{"results": [{"firstPage", "lastPage", "certain", "columns", "rows": [{"page", "cells"}]}]}`. An uncertain table has `reasons` instead of `columns` and `rows` |
 | `GET documents/<id>/thumbnail/` | The first page as a small JPEG, when available |
 | `GET search/?q=fee` | Pages containing the words, and up to 20 table rows with a cell containing them, newest first: `{"query", "results": [{"document", "page", "snippet"}], "tableRows": [{"document", "page", "columns", "cells"}]}`. Optional `from` and `to` (`YYYY-MM-DD`, Indian time, both included) filter by date: a document's upload date, or the date a registered model gives. Results from registered models have `"object"` instead of `"document"` (see below) |
+
+### Uploading and deleting through the API
+
+`POST documents/` and `DELETE documents/<id>/` require a logged-in session with a valid CSRF token and a user allowed by `PDF_TOOLKIT_CAN_MANAGE` (staff users only by default). The setting accepts either a callable or a dotted path to a function `fn(request) -> bool`:
+
+```python
+# myapp/permissions.py
+def can_manage_notices(request):
+    return request.user.has_perm("pdf_toolkit.add_document")
+```
+
+Example using a logged-in session cookie and CSRF token:
+
+```sh
+# Log in and save the session + CSRF cookies
+curl -c cookies.txt http://127.0.0.1:8000/admin/login/ > /dev/null
+CSRF=$(grep csrftoken cookies.txt | awk '{print $7}')
+curl -b cookies.txt -c cookies.txt \
+  -d "csrfmiddlewaretoken=$CSRF&username=admin&password=yourpassword" \
+  -e http://127.0.0.1:8000/admin/login/ \
+  http://127.0.0.1:8000/admin/login/ > /dev/null
+CSRF=$(grep csrftoken cookies.txt | awk '{print $7}')
+
+# Upload a PDF notice
+curl -i -b cookies.txt \
+  -H "X-CSRFToken: $CSRF" \
+  -F "title=Hostel fee notice" \
+  -F "file=@samples/hostel-fee-spring-2027.pdf" \
+  http://127.0.0.1:8000/api/pdf/documents/
+
+# Delete the uploaded notice (replace 12 with the returned id)
+curl -i -X DELETE -b cookies.txt \
+  -H "X-CSRFToken: $CSRF" \
+  http://127.0.0.1:8000/api/pdf/documents/12/
+```
 
 Scanned notices are read with OCR if Tesseract and the optional `ocr` packages are installed (see CONTRIBUTING.md); otherwise their pages stay without text. Each page is read on its own, and the admin shows for each page whether its text came from the PDF or from OCR, or why it's missing. The "Pages without text" filter lists documents where only some pages have no text.
 
@@ -193,6 +234,8 @@ setWorkerSrc(workerSrc);
 `fileName` sets the downloaded file's name (ending in `.pdf`). Browsers ignore this for files served from another domain.
 
 `PdfThumbnail` loads the server preview when it scrolls near the screen. If no preview URL is provided or its image fails to load, it falls back to rendering the PDF in the browser.
+
+The stylesheet only styles the viewer's own elements: classes starting with `ptk-`, and PDF.js's text layer inside the viewer's pages. It sets nothing on `:root`, `body` or any other element of your page, and is about 13 kB.
 
 #### Screen readers and the keyboard
 

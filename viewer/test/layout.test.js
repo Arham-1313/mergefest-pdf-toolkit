@@ -9,6 +9,7 @@ import {
   clampScale,
   contentSize,
   currentPage,
+  fitPage,
   fitWidth,
   layoutPages,
   pagesNear,
@@ -165,6 +166,25 @@ describe("zoom", () => {
     expect(fitWidth(595, 619, 12)).toBe(1);
     expect(fitWidth(595, 100)).toBe(0.5);
     expect(fitWidth(100, 5000)).toBe(4);
+  });
+
+  it("fits a portrait page within the viewport", () => {
+    const scale = fitPage(595, 842, 800, 900);
+    expect(scale).toBeCloseTo(876 / 842);
+    expect(595 * scale).toBeLessThanOrEqual(800);
+    expect(842 * scale).toBeLessThanOrEqual(900);
+  });
+
+  it("fits a landscape page within the viewport", () => {
+    const scale = fitPage(842, 595, 800, 900);
+    expect(scale).toBeCloseTo(776 / 842);
+    expect(842 * scale).toBeLessThanOrEqual(800);
+    expect(595 * scale).toBeLessThanOrEqual(900);
+  });
+
+  it("respects the minimum and maximum zoom limits", () => {
+    expect(fitPage(595, 842, 100, 100)).toBe(0.5);
+    expect(fitPage(100, 100, 5000, 5000)).toBe(4);
   });
 });
 
@@ -615,7 +635,7 @@ describe("cappedPixelRatio", () => {
   });
 
   it("caps the ratio when width * height * dpr^2 exceeds maxPixels", () => {
-    // A4 at 400% on a 3x phone: 2380 * 3368 * 9 ≈ 72.1M pixels.
+    // A4 at 400% on a 3x phone: 2380 * 3368 * 9 is about 72.1M pixels.
     const width = 2380;
     const height = 3368;
     const ratio = cappedPixelRatio(width, height, 3);
