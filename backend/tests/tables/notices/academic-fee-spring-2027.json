@@ -1,0 +1,49 @@
+{
+  "title": "Academic fee for the spring semester",
+  "office": "Accounts Section",
+  "ref": "ACC/FEE/2027/3",
+  "dated": "8 December 2026",
+  "heading": "Academic fee for the spring semester 2026-27",
+  "blocks": [
+    {
+      "para": "The academic fee for the spring semester is given below. Hostel and mess fee are paid separately."
+    },
+    {
+      "table": {
+        "label": "academic-fee",
+        "widths": [76, 45, 45],
+        "headingRows": 2,
+        "features": ["colspan", "rowspan", "two-heading-rows", "two-on-page"],
+        "rows": [
+          [{"text": "Item", "rowspan": 2}, {"text": "Fee per semester (Rs.)", "colspan": 2}],
+          ["B.Tech., B.Arch.", "M.Tech., M.Sc."],
+          ["Tuition fee", "100,000", "25,000"],
+          ["Examination fee", "2,500", "2,500"],
+          ["Student activities", "1,800", "1,200"],
+          ["Medical and insurance", "1,000", "1,000"],
+          ["Library and e-resources", "2,000", "2,000"],
+          ["Total", "107,300", "31,700"]
+        ]
+      }
+    },
+    {
+      "para": "The fee may be paid in two instalments:"
+    },
+    {
+      "table": {
+        "label": "fee-instalments",
+        "widths": [40, 63, 63],
+        "features": ["two-on-page"],
+        "rows": [
+          ["Instalment", "Amount", "Last date"],
+          ["First", "60% of the total", "20 December 2026"],
+          ["Second", "40% of the total", "31 January 2027"]
+        ]
+      }
+    }
+  ],
+  "signature": {
+    "name": "Deputy Registrar (Accounts)",
+    "post": "IIT Roorkee"
+  }
+}

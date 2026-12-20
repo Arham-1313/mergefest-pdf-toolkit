@@ -1,0 +1,32 @@
+{
+  "title": "Fines for breaking hostel rules",
+  "office": "Office of the Dean of Students' Welfare",
+  "ref": "DOSW/2026/DISC/4",
+  "dated": "14 December 2026",
+  "heading": "Fines for breaking hostel rules",
+  "blocks": [
+    {
+      "para": "The fines below are charged to the student's account. A blank means the case goes to the disciplinary committee instead."
+    },
+    {
+      "table": {
+        "label": "hostel-fines",
+        "widths": [66, 34, 34, 32],
+        "features": ["empty-cells"],
+        "rows": [
+          ["Rule broken", "First time (Rs.)", "Second time (Rs.)", "After that"],
+          ["Late entry without permission", "500", "1,000", "Committee"],
+          ["Cooking in the room", "1,000", "2,500", ""],
+          ["Damage to bhawan property", "Cost of repair", "Cost of repair", "Committee"],
+          ["Unauthorised guest", "2,000", "", ""],
+          ["Ragging", "", "", "Committee"]
+        ],
+        "align": ["LEFT", "RIGHT", "RIGHT", "LEFT"]
+      }
+    }
+  ],
+  "signature": {
+    "name": "Dean of Students' Welfare",
+    "post": "IIT Roorkee"
+  }
+}

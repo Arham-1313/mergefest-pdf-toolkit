@@ -1,0 +1,26 @@
+{
+  "title": "Winter break: leaving the campus",
+  "office": "Office of the Dean of Students' Welfare",
+  "ref": "DOSW/2026/GEN/12",
+  "dated": "19 December 2026",
+  "heading": "Winter break: leaving the campus",
+  "blocks": [
+    {
+      "para": "Students leaving the campus for the winter break must lock their rooms and hand in the leave form at the bhawan office."
+    },
+    {
+      "box": "Important: rooms left unlocked will be sealed by the bhawan office, and the student will have to apply to the warden to open them."
+    },
+    {
+      "numbered": [
+        "Switch off and unplug all electrical items.",
+        "Do not leave food in the room.",
+        "Hand in the room key if you will be away for more than three weeks."
+      ]
+    }
+  ],
+  "signature": {
+    "name": "Dean of Students' Welfare",
+    "post": "IIT Roorkee"
+  }
+}

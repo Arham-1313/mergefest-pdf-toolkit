@@ -62,6 +62,39 @@ describe("PdfViewer", () => {
     ]);
     expect(loadDocument).toHaveBeenCalledWith("/notice.pdf", expect.anything());
   });
+  it("navigates using keyboard shortcuts", async () => {
+    const user = userEvent.setup();
+
+    render(<PdfViewer url="/notice.pdf" />);
+
+    await screen.findByRole("textbox", { name: "Page" });
+
+    screen.getByRole("region", { name: "Pages" }).focus();
+
+    await user.keyboard("{ArrowRight}");
+    expectPage("Page 2 of 3");
+
+    await user.keyboard("{PageDown}");
+    expectPage("Page 3 of 3");
+
+    await user.keyboard("{Home}");
+    expectPage("Page 1 of 3");
+
+    await user.keyboard("{End}");
+    expectPage("Page 3 of 3");
+  });
+  it("zooms in using + and =", async () => {
+    render(<PdfViewer url="/notice.pdf" />);
+
+    await screen.findByText("100%");
+    screen.getByRole("region", { name: "Pages" }).focus();
+
+    fireEvent.keyDown(document.querySelector(".ptk-scroll"), {
+      key: "+",
+    });
+
+    expect(screen.getByText("125%")).toBeInTheDocument();
+  });
 
   it("draws the pages near the screen", async () => {
     render(<PdfViewer url="/notice.pdf" />);

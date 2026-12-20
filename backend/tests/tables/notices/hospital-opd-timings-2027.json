@@ -1,0 +1,31 @@
+{
+  "title": "Hospital outpatient timings",
+  "office": "Institute Hospital",
+  "ref": "IH/2026/OPD/6",
+  "dated": "18 December 2026",
+  "heading": "Hospital outpatient timings from January 2027",
+  "blocks": [
+    {
+      "para": "The outpatient clinics of the institute hospital will be open as below."
+    },
+    {
+      "table": {
+        "label": "hospital-opd",
+        "widths": [46, 56, 64],
+        "features": ["colspan"],
+        "rows": [
+          ["Clinic", "Days", "Time"],
+          ["General medicine", "Monday to Saturday", "08:00 - 13:00 and 16:00 - 19:00"],
+          ["Dental", "Monday, Wednesday, Friday", "09:00 - 13:00"],
+          ["Eye", "Tuesday and Thursday", "10:00 - 13:00"],
+          ["Psychiatry", "Saturday", "10:00 - 14:00"],
+          ["Emergency", {"text": "Open round the clock on all days", "colspan": 2}]
+        ]
+      }
+    }
+  ],
+  "signature": {
+    "name": "Chief Medical Officer",
+    "post": "Institute Hospital"
+  }
+}

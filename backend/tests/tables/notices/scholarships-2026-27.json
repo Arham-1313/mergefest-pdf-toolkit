@@ -1,0 +1,31 @@
+{
+  "title": "Scholarships for the year 2026-27",
+  "office": "Scholarship Section",
+  "ref": "SS/2026/SCH/27",
+  "dated": "9 December 2026",
+  "heading": "Scholarships for the year 2026-27",
+  "blocks": [
+    {
+      "para": "Applications for the following scholarships are open on the scholarship portal until 10 January 2027."
+    },
+    {
+      "table": {
+        "label": "scholarships",
+        "widths": [46, 40, 80],
+        "borders": "HORIZONTAL_LINES",
+        "features": ["multiline"],
+        "rows": [
+          ["Scholarship", "Amount per year (Rs.)", "Who can apply"],
+          ["Merit-cum-means", "60,000", "UG students with family income below Rs. 8 lakh"],
+          ["Institute free studentship", "Full tuition fee", "UG students with family income below Rs. 5 lakh"],
+          ["Alumni endowment", "25,000", "Second and third year students with CGPA 8.0 or above"],
+          ["Sports excellence", "15,000", "Students who represented the institute at the inter-IIT meet"]
+        ]
+      }
+    }
+  ],
+  "signature": {
+    "name": "Assistant Registrar (Scholarships)",
+    "post": "IIT Roorkee"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "title": "Mess timings for the winter session",
+  "office": "Office of the Chief Warden",
+  "ref": "CW/MESS/2026/91",
+  "dated": "4 December 2026",
+  "heading": "Mess timings for the winter session",
+  "blocks": [
+    {
+      "para": "From 7 December 2026 all bhawan messes will follow the timings below. Residents must show their identity card at the counter."
+    },
+    {
+      "table": {
+        "label": "mess-timings",
+        "widths": [40, 63, 63],
+        "features": ["multiline"],
+        "rows": [
+          ["Meal", "Monday to Saturday", "Sunday and holidays"],
+          ["Breakfast", "07:30 - 09:30\n(milk and tea till 10:00)", "08:00 - 10:30"],
+          ["Lunch", "12:15 - 14:15", "12:30 - 14:30"],
+          ["Evening snacks", "17:00 - 18:00", "17:00 - 18:00\n(no snacks on the first Sunday of the month)"],
+          ["Dinner", "19:45 - 21:45", "19:45 - 22:00\n(special dinner on Sundays)"]
+        ]
+      }
+    },
+    {
+      "para": "Residents going home for the winter break must mark their leave on the portal."
+    }
+  ],
+  "signature": {
+    "name": "Chief Warden",
+    "post": "IIT Roorkee"
+  }
+}

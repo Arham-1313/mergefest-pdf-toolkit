@@ -1,0 +1,45 @@
+{
+  "title": "List of holidays for the year 2027",
+  "office": "Registrar's Office",
+  "ref": "REG/HOL/2026/2",
+  "dated": "10 December 2026",
+  "heading": "List of holidays for the year 2027",
+  "blocks": [
+    {
+      "para": "The institute will remain closed on the following days in 2027."
+    },
+    {
+      "table": {
+        "label": "holidays-2027",
+        "widths": [70, 50, 46],
+        "rows": [
+          ["Holiday", "Date", "Day"],
+          ["Republic Day", "26 Jan 2027", "Tuesday"],
+          ["Maha Shivratri", "6 Mar 2027", "Saturday"],
+          ["Id-ul-Fitr", "10 Mar 2027", "Wednesday"],
+          ["Holi", "22 Mar 2027", "Monday"],
+          ["Good Friday", "26 Mar 2027", "Friday"],
+          ["Mahavir Jayanti", "18 Apr 2027", "Sunday"],
+          ["Id-ul-Zuha", "17 May 2027", "Monday"],
+          ["Buddha Purnima", "20 May 2027", "Thursday"],
+          ["Muharram", "15 Jun 2027", "Tuesday"],
+          ["Independence Day", "15 Aug 2027", "Sunday"],
+          ["Janmashtami", "25 Aug 2027", "Wednesday"],
+          ["Milad-un-Nabi", "14 Sep 2027", "Tuesday"],
+          ["Gandhi Jayanti", "2 Oct 2027", "Saturday"],
+          ["Dussehra", "9 Oct 2027", "Saturday"],
+          ["Diwali", "29 Oct 2027", "Friday"],
+          ["Guru Nanak Jayanti", "14 Nov 2027", "Sunday"],
+          ["Christmas", "25 Dec 2027", "Saturday"]
+        ]
+      }
+    },
+    {
+      "para": "Dates of holidays that depend on the moon may change; a notice will be sent if so."
+    }
+  ],
+  "signature": {
+    "name": "Registrar",
+    "post": "IIT Roorkee"
+  }
+}
