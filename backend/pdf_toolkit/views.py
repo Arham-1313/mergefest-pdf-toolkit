@@ -3,18 +3,45 @@ from datetime import date
 from functools import wraps
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
-from django.http import FileResponse, Http404, JsonResponse
+from django.core.validators import FileExtensionValidator
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
-from django.views.decorators.http import require_GET
+from django.utils.module_loading import import_string
+from django.views.decorators.http import require_GET, require_http_methods
 
 from . import registry
+from .extraction import schedule_extraction
 from .models import Document
 from .pdf_response import pdf_response
 from .search import search_pages, search_table_rows
+from .validators import validate_pdf_upload
 
 PAGE_SIZE = 50
+PDF_EXTENSION_VALIDATOR = FileExtensionValidator(["pdf"])
+
+
+def default_can_manage(request):
+    return request.user.is_staff
+
+
+def _can_manage(request):
+    check = getattr(settings, "PDF_TOOLKIT_CAN_MANAGE", None)
+    if check is None:
+        return default_can_manage(request)
+    if isinstance(check, str):
+        check = import_string(check)
+    return bool(check(request))
+
+
+def _check_manage_permission(request):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Log in to manage documents."}, status=401)
+    if not _can_manage(request):
+        return JsonResponse({"error": "You don't have permission to manage documents."}, status=403)
+    return None
 
 
 def thumbnail_version(document):
@@ -58,9 +85,8 @@ def document_json(document):
     }
 
 
-@require_GET
 @login_required_if_set
-def document_list(request):
+def _document_list_get(request):
     page_size = getattr(settings, "PDF_TOOLKIT_PAGE_SIZE", PAGE_SIZE)
     paginator = Paginator(Document.objects.all(), page_size)
 
@@ -85,11 +111,71 @@ def document_list(request):
     )
 
 
-@require_GET
+def _document_create(request):
+    denied = _check_manage_permission(request)
+    if denied is not None:
+        return denied
+
+    errors = {}
+    title = request.POST.get("title", "").strip()
+    max_length = Document._meta.get_field("title").max_length
+    if not title:
+        errors["title"] = "This field is required."
+    elif len(title) > max_length:
+        errors["title"] = f"Ensure this value has at most {max_length} characters."
+
+    uploaded = request.FILES.get("file")
+    if uploaded is None:
+        errors["file"] = "This field is required."
+    else:
+        try:
+            PDF_EXTENSION_VALIDATOR(uploaded)
+            validate_pdf_upload(uploaded)
+        except ValidationError as error:
+            errors["file"] = " ".join(error.messages)
+
+    if errors:
+        return JsonResponse({"errors": errors}, status=400)
+
+    document = Document(title=title, file=uploaded)
+    document.save()
+    schedule_extraction(document)
+    document.refresh_from_db()
+
+    payload = {
+        **document_json(document),
+        "extractionStatus": document.extraction_status,
+    }
+    return JsonResponse(payload, status=201)
+
+
+@require_http_methods(["GET", "POST"])
+def document_list(request):
+    if request.method == "POST":
+        return _document_create(request)
+    return _document_list_get(request)
+
+
 @login_required_if_set
-def document_detail(request, pk):
+def _document_detail_get(request, pk):
     document = get_object_or_404(Document, pk=pk)
     return JsonResponse(document_json(document))
+
+
+def _document_delete(request, pk):
+    denied = _check_manage_permission(request)
+    if denied is not None:
+        return denied
+    document = get_object_or_404(Document, pk=pk)
+    document.delete()
+    return HttpResponse(status=204)
+
+
+@require_http_methods(["GET", "DELETE"])
+def document_detail(request, pk):
+    if request.method == "DELETE":
+        return _document_delete(request, pk)
+    return _document_detail_get(request, pk)
 
 
 @require_GET

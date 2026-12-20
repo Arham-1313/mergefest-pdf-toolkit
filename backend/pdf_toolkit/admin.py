@@ -1,10 +1,13 @@
 from django import forms
 from django.contrib import admin, messages
 from django.db.models import Count, Exists, OuterRef, Q
+from django.urls import reverse
+from django.utils.html import format_html
 
 from .extraction import schedule_extraction, use_celery
 from .models import Document, IndexedFile, Page
 from .validators import validate_pdf_upload
+from .views import thumbnail_url
 
 
 class ExtractionFailedFilter(admin.SimpleListFilter):
@@ -84,6 +87,7 @@ class DocumentAdminForm(forms.ModelForm):
 class DocumentAdmin(admin.ModelAdmin):
     form = DocumentAdminForm
     list_display = [
+        "thumbnail_small",
         "title",
         "extraction_status",
         "page_count",
@@ -99,6 +103,7 @@ class DocumentAdmin(admin.ModelAdmin):
     ]
     search_fields = ["title"]
     readonly_fields = [
+        "thumbnail_large",
         "extraction_status",
         "extraction_version",
         "page_count",
@@ -112,15 +117,42 @@ class DocumentAdmin(admin.ModelAdmin):
 
     def get_queryset(self, request):
         missing = Count("pages", filter=Q(pages__source=Page.Source.MISSING))
-        return super().get_queryset(request).annotate(missing_count=missing)
+        pages_with_text = Page.objects.filter(document=OuterRef("pk")).exclude(text="")
+        return (
+            super()
+            .get_queryset(request)
+            .annotate(missing_count=missing, text_found=Exists(pages_with_text))
+        )
 
     @admin.display(description="Pages without text", ordering="missing_count")
     def pages_missing(self, obj):
         return obj.missing_count or "-"
 
-    @admin.display(boolean=True, description="Text found")
+    @admin.display(description="Page 1")
+    def thumbnail_small(self, obj):
+        url = thumbnail_url(obj)
+        if not url:
+            return "-"
+        return format_html('<img src="{}" alt="" style="height: 60px">', url)
+
+    @admin.display(description="Page 1")
+    def thumbnail_large(self, obj):
+        url = thumbnail_url(obj)
+        if not url:
+            return "-"
+        file_url = reverse("pdf_toolkit:document-file", args=[obj.pk])
+        return format_html(
+            '<a href="{}" target="_blank" rel="noopener">'
+            '<img src="{}" alt="Page 1 of {}" style="max-width: 240px; border: 1px solid #ccc">'
+            "</a>",
+            file_url,
+            url,
+            obj.title,
+        )
+
+    @admin.display(boolean=True, description="Text found", ordering="text_found")
     def has_text(self, obj):
-        return obj.has_text
+        return obj.text_found
 
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)

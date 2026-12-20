@@ -133,9 +133,9 @@ def test_search_without_query(client, db):
     assert response.json() == {"query": "", "results": [], "tableRows": []}
 
 
-def test_post_not_allowed(client, db):
-    response = client.post(reverse("pdf_toolkit:document-list"))
-    assert response.status_code == 405
+def test_method_not_allowed(client, db):
+    assert client.put(reverse("pdf_toolkit:document-list")).status_code == 405
+    assert client.post(reverse("pdf_toolkit:search")).status_code == 405
 
 
 @pytest.mark.parametrize(

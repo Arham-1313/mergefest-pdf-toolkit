@@ -300,13 +300,77 @@ describe("PdfViewer", () => {
     expect(screen.getByText("75%")).toBeInTheDocument();
   });
 
+  it("fits the page being read on screen and shows it from its top", async () => {
+    const user = userEvent.setup();
+    render(<PdfViewer url="/notice.pdf" />);
+    await findPage("Page 1 of 3");
+    const scroller = document.querySelector(".ptk-scroll");
+
+    // Halfway down page 2, which starts at 12 + 800 + 12 = 824.
+    fireEvent.scroll(scroller, { target: { scrollTop: 1200 } });
+    expectPage("Page 2 of 3");
+
+    await user.click(screen.getByLabelText("Fit page"));
+
+    // The view is 800px tall in tests: (800 - 2 * 12) / 800 = 0.97.
+    expect(screen.getByText("97%")).toBeInTheDocument();
+    expect(status()).toHaveTextContent("Fit page, zoom 97%");
+    expect(screen.getByRole("group", { name: "Page 2 of 3" })).toHaveStyle({
+      width: "582px",
+      height: "776px",
+    });
+    // Page 2 now starts at 12 + 776 + 12 = 800, and sits a gap below the top.
+    expect(scroller.scrollTop).toBe(800 - PAGE_GAP);
+    expectPage("Page 2 of 3");
+    expect(screen.getByLabelText("Fit page")).toHaveFocus();
+
+    // The zoom buttons step from the fitted size, and come back to it.
+    await user.click(screen.getByLabelText("Zoom in"));
+    expect(screen.getByText("100%")).toBeInTheDocument();
+    await user.click(screen.getByLabelText("Zoom out"));
+    expect(screen.getByText("97%")).toBeInTheDocument();
+    await user.click(screen.getByLabelText("Zoom out"));
+    expect(screen.getByText("75%")).toBeInTheDocument();
+  });
+
+  it("fits a landscape page by its width", async () => {
+    pdf = fakePdf([{ width: 1000, height: 500, text: "Wide timetable" }]);
+    const user = userEvent.setup();
+    render(<PdfViewer url="/notice.pdf" />);
+    await findPage("Page 1 of 1");
+
+    await user.click(screen.getByLabelText("Fit page"));
+
+    // (800 - 2 * 12) / 1000 = 0.776, so the page is 776px wide and 388px tall.
+    expect(screen.getByText("78%")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Page 1 of 1" })).toHaveStyle({
+      width: "776px",
+      height: "388px",
+    });
+  });
+
+  it("scrolls to the top of the page when it already fits", async () => {
+    pdf = fakePdf(Array(3).fill({ width: 600, height: 776, text: "Short notice" }));
+    const user = userEvent.setup();
+    render(<PdfViewer url="/notice.pdf" />);
+    await findPage("Page 1 of 3");
+    const scroller = document.querySelector(".ptk-scroll");
+
+    // Halfway down page 2, which starts at 12 + 776 + 12 = 800.
+    fireEvent.scroll(scroller, { target: { scrollTop: 1100 } });
+    await user.click(screen.getByLabelText("Fit page"));
+
+    expect(screen.getByText("100%")).toBeInTheDocument();
+    expect(scroller.scrollTop).toBe(800 - PAGE_GAP);
+  });
+
   it("links to the file for download", async () => {
     const { container } = render(<PdfViewer url="/notice.pdf" />);
 
     const download = await screen.findByText("Download");
     expect(download).toHaveAttribute("href", "/notice.pdf");
     expect(download).toHaveAttribute("download", "");
-    expect(container.querySelectorAll(".ptk-toolbar .ptk-icon")).toHaveLength(5);
+    expect(container.querySelectorAll(".ptk-toolbar .ptk-icon")).toHaveLength(6);
     expect(download.querySelector("svg")).toHaveClass("ptk-icon");
   });
 

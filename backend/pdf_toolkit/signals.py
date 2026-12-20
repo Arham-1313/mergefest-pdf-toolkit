@@ -1,10 +1,13 @@
-"""Delete a document's PDF when nothing needs it any more.
+"""Delete a document's PDF and thumbnail when nothing needs them any more.
 
 Django leaves files behind on purpose, so this is careful about when a file
 goes: only once the transaction that deleted or replaced the document has
 committed, only if no other document uses the same file, and only through the
 file's storage, so it works with any storage backend. If the file can't be
 deleted, that is logged and the document stays deleted.
+
+A thumbnail is drawn for one document and never shared, so it goes with it.
+When the file is replaced, make_thumbnail() deletes the old thumbnail.
 """
 
 import logging
@@ -38,9 +41,12 @@ def delete_replaced_file(sender, instance, raw=False, using=None, **kwargs):
 
 
 @receiver(post_delete, sender=Document)
-def delete_file_of_deleted_document(sender, instance, using=None, **kwargs):
+def delete_files_of_deleted_document(sender, instance, using=None, **kwargs):
     if instance.file.name:
         delete_file_when_unused(instance.file.storage, instance.file.name, using)
+    if instance.thumbnail.name:
+        storage, name = instance.thumbnail.storage, instance.thumbnail.name
+        transaction.on_commit(lambda: delete_stored_file(storage, name, "thumbnail"), using=using)
 
 
 def delete_file_when_unused(storage, name, using=None):
@@ -52,11 +58,20 @@ def delete_file_when_unused(storage, name, using=None):
         try:
             if Document._base_manager.using(using).filter(file=name).exists():
                 return
-            if not storage.exists(name):
-                logger.warning("PDF %s was already gone when its document went.", name)
-                return
-            storage.delete(name)
         except Exception:
             logger.warning("Could not delete the PDF %s.", name, exc_info=True)
+            return
+        delete_stored_file(storage, name, "PDF")
 
     transaction.on_commit(delete, using=using)
+
+
+def delete_stored_file(storage, name, kind):
+    """Delete `name` from `storage`, logging it if that isn't possible."""
+    try:
+        if not storage.exists(name):
+            logger.warning("The %s %s was already gone when its document went.", kind, name)
+            return
+        storage.delete(name)
+    except Exception:
+        logger.warning("Could not delete the %s %s.", kind, name, exc_info=True)
