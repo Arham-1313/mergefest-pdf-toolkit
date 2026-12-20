@@ -1,14 +1,20 @@
 import sys
 
 import pytest
+from django.contrib.admin.sites import site
+from django.core.files import File
 from django.core.files.base import ContentFile
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from pdf_toolkit.extraction import index_document
 from pdf_toolkit.models import Document
 from pdf_toolkit.search import search_pages
+from pdf_toolkit.views import thumbnail_url
 
 from . import pdfs
+from .conftest import SAMPLES
 
 NOT_A_PDF = b"%PDF-1.4 this is not really a pdf"
 
@@ -159,3 +165,86 @@ def test_replacing_with_a_broken_file_removes_the_old_text_from_search(
     assert document.index_error
     assert (document.page_count, document.pages.count()) == (0, 0)
     assert search_pages("library") == []
+
+
+def changelist_html(admin_client):
+    response = admin_client.get(reverse("admin:pdf_toolkit_document_changelist"))
+    assert response.status_code == 200
+    return response.content.decode()
+
+
+def test_changelist_shows_a_thumbnail_for_each_document_that_has_one(admin_client, documents):
+    content = changelist_html(admin_client)
+
+    with_thumbnail = [doc for doc in documents.values() if doc.thumbnail]
+    assert documents["good"] in with_thumbnail
+    for doc in with_thumbnail:
+        assert f'<img src="{thumbnail_url(doc)}"' in content
+    assert content.count("/thumbnail/?v=") == len(with_thumbnail)
+
+
+@pytest.mark.parametrize("name", ["broken", "never_indexed"])
+def test_document_without_a_thumbnail_shows_a_dash(admin_client, documents, name):
+    document = documents[name]
+    assert not document.thumbnail
+    model_admin = site._registry[Document]
+
+    assert model_admin.thumbnail_small(document) == "-"
+    assert model_admin.thumbnail_large(document) == "-"
+
+    url = reverse("admin:pdf_toolkit_document_change", args=[document.pk])
+    content = admin_client.get(url).content.decode()
+    assert "/thumbnail/" not in content
+
+
+def test_change_page_shows_a_bigger_thumbnail_that_opens_the_pdf(admin_client, documents):
+    document = documents["good"]
+    url = reverse("admin:pdf_toolkit_document_change", args=[document.pk])
+
+    content = admin_client.get(url).content.decode()
+
+    file_url = reverse("pdf_toolkit:document-file", args=[document.pk])
+    assert f'<a href="{file_url}" target="_blank" rel="noopener">' in content
+    assert f'<img src="{thumbnail_url(document)}"' in content
+
+
+def test_thumbnail_comes_through_the_thumbnail_view(admin_client, documents):
+    document = documents["good"]
+    src = thumbnail_url(document)
+    assert src.startswith(reverse("pdf_toolkit:document-thumbnail", args=[document.pk]))
+
+    response = admin_client.get(src)
+
+    assert response.status_code == 200
+    assert response["Content-Type"] == "image/jpeg"
+
+
+def test_replacing_the_file_changes_the_thumbnail_url(admin_client, add_sample):
+    document = add_sample("library-rules.pdf")
+    old_src = thumbnail_url(document)
+
+    replacement = SAMPLES / "hostel-fee-spring-2027.pdf"
+    with replacement.open("rb") as f:
+        document.file.save(replacement.name, File(f), save=True)
+    assert index_document(document)
+    document.refresh_from_db()
+
+    new_src = thumbnail_url(document)
+    assert new_src != old_src
+    content = changelist_html(admin_client)
+    assert f'<img src="{new_src}"' in content
+    assert old_src not in content
+
+
+def test_thumbnails_do_not_add_a_query_per_row(admin_client, add_sample, django_assert_num_queries):
+    add_sample("library-rules.pdf")
+    with CaptureQueriesContext(connection) as one_document:
+        changelist_html(admin_client)
+
+    add_sample("hostel-fee-spring-2027.pdf")
+    add_sample("internship-registration-2027.pdf")
+    add_sample("exam-schedule-autumn-2026.pdf")
+
+    with django_assert_num_queries(len(one_document)):
+        content = changelist_html(admin_client)
+    assert content.count("/thumbnail/?v=") == 4

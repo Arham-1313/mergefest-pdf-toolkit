@@ -36,7 +36,11 @@ INSTALLED_APPS = [
 # Only logged-in users can use the API. Off by default.
 PDF_TOOLKIT_LOGIN_REQUIRED = True
 
-# The largest PDF the admin and add_pdfs accept, in MB. 25 by default.
+# Who can upload and delete documents through the API. Accepts a callable
+# or a dotted import path: fn(request) -> bool. Staff users only by default.
+PDF_TOOLKIT_CAN_MANAGE = "myapp.permissions.can_manage_notices"
+
+# The largest PDF the admin, API, and add_pdfs accept, in MB. 25 by default.
 PDF_TOOLKIT_MAX_UPLOAD_MB = 25
 
 # urls.py
@@ -53,11 +57,48 @@ A document's PDF is deleted from storage when the document is deleted, or when i
 | Endpoint | Returns |
 | --- | --- |
 | `GET documents/` | The newest documents, 50 per page. Add `?page=2` for older ones: `{"count", "next", "previous", "results": [{"id", "title", "uploadedAt", "pageCount", "fileUrl", "thumbnailUrl"}]}`; `thumbnailUrl` is `null` when no preview could be generated |
+| `POST documents/` | Upload a notice (`title` and `file` as `multipart/form-data`). Returns `201` with the document (plus `extractionStatus`), `400` with per-field `errors`, `401` if not logged in, or `403` if not allowed |
 | `GET documents/<id>/` | One document |
+| `DELETE documents/<id>/` | Delete a document and its PDF file. Returns `204`, `401` if not logged in, or `403` if not allowed |
 | `GET documents/<id>/file/` | The PDF itself |
 | `GET documents/<id>/tables/` | The tables in a document: `{"results": [{"firstPage", "lastPage", "certain", "columns", "rows": [{"page", "cells"}]}]}`. An uncertain table has `reasons` instead of `columns` and `rows` |
 | `GET documents/<id>/thumbnail/` | The first page as a small JPEG, when available |
 | `GET search/?q=fee` | Pages containing the words, and up to 20 table rows with a cell containing them, newest first: `{"query", "results": [{"document", "page", "snippet"}], "tableRows": [{"document", "page", "columns", "cells"}]}`. Optional `from` and `to` (`YYYY-MM-DD`, Indian time, both included) filter by date: a document's upload date, or the date a registered model gives. Results from registered models have `"object"` instead of `"document"` (see below) |
+
+### Uploading and deleting through the API
+
+`POST documents/` and `DELETE documents/<id>/` require a logged-in session with a valid CSRF token and a user allowed by `PDF_TOOLKIT_CAN_MANAGE` (staff users only by default). The setting accepts either a callable or a dotted path to a function `fn(request) -> bool`:
+
+```python
+# myapp/permissions.py
+def can_manage_notices(request):
+    return request.user.has_perm("pdf_toolkit.add_document")
+```
+
+Example using a logged-in session cookie and CSRF token:
+
+```sh
+# Log in and save the session + CSRF cookies
+curl -c cookies.txt http://127.0.0.1:8000/admin/login/ > /dev/null
+CSRF=$(grep csrftoken cookies.txt | awk '{print $7}')
+curl -b cookies.txt -c cookies.txt \
+  -d "csrfmiddlewaretoken=$CSRF&username=admin&password=yourpassword" \
+  -e http://127.0.0.1:8000/admin/login/ \
+  http://127.0.0.1:8000/admin/login/ > /dev/null
+CSRF=$(grep csrftoken cookies.txt | awk '{print $7}')
+
+# Upload a PDF notice
+curl -i -b cookies.txt \
+  -H "X-CSRFToken: $CSRF" \
+  -F "title=Hostel fee notice" \
+  -F "file=@samples/hostel-fee-spring-2027.pdf" \
+  http://127.0.0.1:8000/api/pdf/documents/
+
+# Delete the uploaded notice (replace 12 with the returned id)
+curl -i -X DELETE -b cookies.txt \
+  -H "X-CSRFToken: $CSRF" \
+  http://127.0.0.1:8000/api/pdf/documents/12/
+```
 
 Scanned notices are read with OCR if Tesseract and the optional `ocr` packages are installed (see CONTRIBUTING.md); otherwise their pages stay without text. Each page is read on its own, and the admin shows for each page whether its text came from the PDF or from OCR, or why it's missing. The "Pages without text" filter lists documents where only some pages have no text.
 
