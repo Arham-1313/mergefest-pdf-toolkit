@@ -130,7 +130,7 @@ def test_search(client, fee):
 
 def test_search_without_query(client, db):
     response = client.get(reverse("pdf_toolkit:search"))
-    assert response.json() == {"query": "", "results": []}
+    assert response.json() == {"query": "", "results": [], "tableRows": []}
 
 
 def test_post_not_allowed(client, db):
@@ -144,6 +144,7 @@ def test_post_not_allowed(client, db):
         ("document-list", []),
         ("document-detail", [1]),
         ("document-file", [1]),
+        ("document-tables", [1]),
         ("document-thumbnail", [1]),
         ("search", []),
     ],
@@ -242,3 +243,84 @@ def test_search_bad_dates(client, db, params, message):
 
     assert response.status_code == 400
     assert response.json() == {"error": message}
+
+
+@pytest.mark.parametrize("header", ["ETag", "Last-Modified"])
+@pytest.mark.parametrize("indexed", [False, True])
+def test_pdf_revalidates_without_opening_the_file(client, fee, monkeypatch, header, indexed):
+    if not indexed:
+        Document.objects.filter(pk=fee.pk).update(file_sha256="", indexed_at=None)
+    url = reverse("pdf_toolkit:document-file", args=[fee.pk])
+    first = client.get(url)
+    first.close()
+    assert first.status_code == 200
+    assert first["Cache-Control"] == "public, max-age=0, must-revalidate"
+    assert first["ETag"].startswith('"')
+    assert first["Last-Modified"].endswith(" GMT")
+
+    def unexpected_read(*args, **kwargs):
+        pytest.fail("A conditional hit must not open the PDF")
+
+    monkeypatch.setattr(fee.file.storage.__class__, "open", unexpected_read)
+    key = "HTTP_IF_NONE_MATCH" if header == "ETag" else "HTTP_IF_MODIFIED_SINCE"
+    second = client.get(url, **{key: first[header]})
+    assert second.status_code == 304
+    assert second.content == b""
+    for name in ("ETag", "Last-Modified", "Cache-Control"):
+        assert second[name] == first[name]
+
+
+def test_pdf_storage_without_path_or_modified_time(client, fee, monkeypatch):
+    from io import BytesIO
+
+    from django.core.files.storage import Storage
+
+    class RemoteStorage(Storage):
+        def exists(self, name):
+            return True
+
+        def _open(self, name, mode="rb"):
+            return BytesIO(b"%PDF-remote")
+
+    storage = RemoteStorage()
+    monkeypatch.setattr(fee.file.field, "storage", storage)
+    Document.objects.filter(pk=fee.pk).update(file_sha256="", indexed_at=None)
+    url = reverse("pdf_toolkit:document-file", args=[fee.pk])
+    first = client.get(url)
+    assert b"".join(first.streaming_content) == b"%PDF-remote"
+    assert client.get(url, HTTP_IF_NONE_MATCH=first["ETag"]).status_code == 304
+    monkeypatch.setattr(storage, "exists", lambda name: False)
+    assert client.get(url, HTTP_IF_NONE_MATCH=first["ETag"]).status_code == 404
+
+
+def test_pdf_replacement_before_reindex_beats_old_etag(client, fee, monkeypatch):
+    from django.core.files.base import ContentFile
+
+    url = reverse("pdf_toolkit:document-file", args=[fee.pk])
+    # Even if both uploads have the same mtime, If-None-Match takes priority.
+    modified = fee.file.storage.get_modified_time(fee.file.name)
+    monkeypatch.setattr(
+        fee.file.storage.__class__, "get_modified_time", lambda self, name: modified
+    )
+    first = client.get(url)
+    first.close()
+    fee.file.save("replacement.pdf", ContentFile(b"%PDF-replaced"))
+    second = client.get(
+        url, HTTP_IF_NONE_MATCH=first["ETag"], HTTP_IF_MODIFIED_SINCE=first["Last-Modified"]
+    )
+    assert second.status_code == 200
+    assert second["ETag"] != first["ETag"]
+    assert b"".join(second.streaming_content) == b"%PDF-replaced"
+
+
+def test_pdf_login_precedes_validation(settings, client, admin_client, fee):
+    settings.PDF_TOOLKIT_LOGIN_REQUIRED = True
+    url = reverse("pdf_toolkit:document-file", args=[fee.pk])
+    first = admin_client.get(url)
+    first.close()
+    headers = {"HTTP_IF_NONE_MATCH": first["ETag"]}
+    assert client.get(url, **headers).status_code == 401
+    unchanged = admin_client.get(url, **headers)
+    assert unchanged.status_code == 304
+    for response in (first, unchanged):
+        assert response["Cache-Control"] == "private, max-age=0, must-revalidate"

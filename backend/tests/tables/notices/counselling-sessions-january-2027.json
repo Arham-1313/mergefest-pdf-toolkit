@@ -1,0 +1,68 @@
+{
+  "title": "Group sessions with counsellors",
+  "office": "Student Wellness Centre",
+  "ref": "SWC/2027/2",
+  "dated": "16 December 2026",
+  "heading": "Group sessions with counsellors in January 2027",
+  "blocks": [
+    {
+      "para": "Each department has four group sessions. Students can attend any session of their own department."
+    },
+    {
+      "table": {
+        "label": "counselling-slots",
+        "widths": [50, 36, 40, 40],
+        "breakAfterRow": 24,
+        "repeatHeading": true,
+        "features": ["rowspan"],
+        "rows": [
+          ["Department", "Year", "Date", "Time"],
+          [{"text": "Architecture", "rowspan": 4}, "First year", "11 Jan 2027", "16:00 - 17:00"],
+          ["Second year", "11 Jan 2027", "17:30 - 18:30"],
+          ["Third year", "12 Jan 2027", "16:00 - 17:00"],
+          ["Fourth year", "12 Jan 2027", "17:30 - 18:30"],
+          [{"text": "Chemical", "rowspan": 4}, "First year", "13 Jan 2027", "16:00 - 17:00"],
+          ["Second year", "13 Jan 2027", "17:30 - 18:30"],
+          ["Third year", "14 Jan 2027", "16:00 - 17:00"],
+          ["Fourth year", "14 Jan 2027", "17:30 - 18:30"],
+          [{"text": "Civil", "rowspan": 4}, "First year", "15 Jan 2027", "16:00 - 17:00"],
+          ["Second year", "15 Jan 2027", "17:30 - 18:30"],
+          ["Third year", "18 Jan 2027", "16:00 - 17:00"],
+          ["Fourth year", "18 Jan 2027", "17:30 - 18:30"],
+          [{"text": "Computer Science", "rowspan": 4}, "First year", "19 Jan 2027", "16:00 - 17:00"],
+          ["Second year", "19 Jan 2027", "17:30 - 18:30"],
+          ["Third year", "20 Jan 2027", "16:00 - 17:00"],
+          ["Fourth year", "20 Jan 2027", "17:30 - 18:30"],
+          [{"text": "Electrical", "rowspan": 4}, "First year", "21 Jan 2027", "16:00 - 17:00"],
+          ["Second year", "21 Jan 2027", "17:30 - 18:30"],
+          ["Third year", "22 Jan 2027", "16:00 - 17:00"],
+          ["Fourth year", "22 Jan 2027", "17:30 - 18:30"],
+          [{"text": "Electronics", "rowspan": 4}, "First year", "25 Jan 2027", "16:00 - 17:00"],
+          ["Second year", "25 Jan 2027", "17:30 - 18:30"],
+          ["Third year", "26 Jan 2027", "16:00 - 17:00"],
+          ["Fourth year", "26 Jan 2027", "17:30 - 18:30"],
+          [{"text": "Mechanical", "rowspan": 4}, "First year", "27 Jan 2027", "16:00 - 17:00"],
+          ["Second year", "27 Jan 2027", "17:30 - 18:30"],
+          ["Third year", "28 Jan 2027", "16:00 - 17:00"],
+          ["Fourth year", "28 Jan 2027", "17:30 - 18:30"],
+          [{"text": "Metallurgy", "rowspan": 4}, "First year", "29 Jan 2027", "16:00 - 17:00"],
+          ["Second year", "29 Jan 2027", "17:30 - 18:30"],
+          ["Third year", "1 Feb 2027", "16:00 - 17:00"],
+          ["Fourth year", "1 Feb 2027", "17:30 - 18:30"],
+          [{"text": "Physics", "rowspan": 4}, "First year", "2 Feb 2027", "16:00 - 17:00"],
+          ["Second year", "2 Feb 2027", "17:30 - 18:30"],
+          ["Third year", "3 Feb 2027", "16:00 - 17:00"],
+          ["Fourth year", "3 Feb 2027", "17:30 - 18:30"],
+          [{"text": "Mathematics", "rowspan": 4}, "First year", "4 Feb 2027", "16:00 - 17:00"],
+          ["Second year", "4 Feb 2027", "17:30 - 18:30"],
+          ["Third year", "5 Feb 2027", "16:00 - 17:00"],
+          ["Fourth year", "5 Feb 2027", "17:30 - 18:30"]
+        ]
+      }
+    }
+  ],
+  "signature": {
+    "name": "Head",
+    "post": "Student Wellness Centre"
+  }
+}

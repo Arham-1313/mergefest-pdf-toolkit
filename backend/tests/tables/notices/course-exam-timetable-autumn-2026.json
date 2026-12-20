@@ -1,0 +1,72 @@
+{
+  "title": "Course-wise examination timetable",
+  "office": "Academic Affairs Office",
+  "ref": "AAO/2026/EXAM/431",
+  "dated": "1 December 2026",
+  "heading": "Course-wise end semester examination timetable",
+  "blocks": [
+    {
+      "para": "The course-wise timetable of the end semester examinations is given below. Forenoon is 09:30 to 12:30 and afternoon is 14:30 to 17:30."
+    },
+    {
+      "table": {
+        "label": "course-timetable",
+        "widths": [28, 74, 34, 30],
+        "breakAfterRow": 24,
+        "repeatHeading": true,
+        "features": ["multiline"],
+        "rows": [
+          ["Course code", "Course name", "Date", "Session"],
+          ["CSN-218", "Signals and Systems", "12 Dec 2026", "Forenoon"],
+          ["ECN-273", "Digital Logic Design", "14 Dec 2026", "Afternoon"],
+          ["EEN-298", "Heat and Mass Transfer", "15 Dec 2026", "Forenoon"],
+          ["MEN-209", "Data Structures (with tutorial and laboratory component)", "16 Dec 2026", "Afternoon"],
+          ["CEN-233", "Probability and Statistics", "17 Dec 2026", "Forenoon"],
+          ["CHN-216", "Computer Networks", "18 Dec 2026", "Afternoon"],
+          ["MAN-264", "Control Systems", "19 Dec 2026", "Forenoon"],
+          ["PHN-298", "Engineering Mechanics", "21 Dec 2026", "Afternoon"],
+          ["CSN-258", "Power Systems", "22 Dec 2026", "Forenoon"],
+          ["ECN-261", "Soil Mechanics", "12 Dec 2026", "Afternoon"],
+          ["EEN-284", "Fluid Mechanics (with tutorial and laboratory component)", "14 Dec 2026", "Forenoon"],
+          ["MEN-249", "Structural Analysis", "15 Dec 2026", "Afternoon"],
+          ["CEN-227", "Machine Design", "16 Dec 2026", "Forenoon"],
+          ["CHN-213", "Thermodynamics", "17 Dec 2026", "Afternoon"],
+          ["MAN-263", "Organic Chemistry", "18 Dec 2026", "Forenoon"],
+          ["PHN-204", "Linear Algebra", "19 Dec 2026", "Afternoon"],
+          ["CSN-250", "Signals and Systems", "21 Dec 2026", "Forenoon"],
+          ["ECN-256", "Digital Logic Design (with tutorial and laboratory component)", "22 Dec 2026", "Afternoon"],
+          ["EEN-278", "Heat and Mass Transfer", "12 Dec 2026", "Forenoon"],
+          ["MEN-298", "Data Structures", "14 Dec 2026", "Afternoon"],
+          ["CEN-201", "Probability and Statistics", "15 Dec 2026", "Forenoon"],
+          ["CHN-290", "Computer Networks", "16 Dec 2026", "Afternoon"],
+          ["MAN-258", "Control Systems", "17 Dec 2026", "Forenoon"],
+          ["PHN-235", "Engineering Mechanics", "18 Dec 2026", "Afternoon"],
+          ["CSN-293", "Power Systems (with tutorial and laboratory component)", "19 Dec 2026", "Forenoon"],
+          ["ECN-230", "Soil Mechanics", "21 Dec 2026", "Afternoon"],
+          ["EEN-276", "Fluid Mechanics", "22 Dec 2026", "Forenoon"],
+          ["MEN-214", "Structural Analysis", "12 Dec 2026", "Afternoon"],
+          ["CEN-241", "Machine Design", "14 Dec 2026", "Forenoon"],
+          ["CHN-204", "Thermodynamics", "15 Dec 2026", "Afternoon"],
+          ["MAN-203", "Organic Chemistry", "16 Dec 2026", "Forenoon"],
+          ["PHN-204", "Linear Algebra (with tutorial and laboratory component)", "17 Dec 2026", "Afternoon"],
+          ["CSN-284", "Signals and Systems", "18 Dec 2026", "Forenoon"],
+          ["ECN-270", "Digital Logic Design", "19 Dec 2026", "Afternoon"],
+          ["EEN-202", "Heat and Mass Transfer", "21 Dec 2026", "Forenoon"],
+          ["MEN-249", "Data Structures", "22 Dec 2026", "Afternoon"],
+          ["CEN-288", "Probability and Statistics", "12 Dec 2026", "Forenoon"],
+          ["CHN-228", "Computer Networks", "14 Dec 2026", "Afternoon"],
+          ["MAN-255", "Control Systems (with tutorial and laboratory component)", "15 Dec 2026", "Forenoon"],
+          ["PHN-293", "Engineering Mechanics", "16 Dec 2026", "Afternoon"],
+          ["CSN-204", "Power Systems", "17 Dec 2026", "Forenoon"],
+          ["ECN-268", "Soil Mechanics", "18 Dec 2026", "Afternoon"],
+          ["EEN-229", "Fluid Mechanics", "19 Dec 2026", "Forenoon"],
+          ["MEN-298", "Structural Analysis", "21 Dec 2026", "Afternoon"]
+        ]
+      }
+    }
+  ],
+  "signature": {
+    "name": "Assistant Registrar (Academics)",
+    "post": "For Dean, Academic Affairs"
+  }
+}

@@ -8,7 +8,7 @@ from django.db.models import Model, Q, TextField, Value
 from django.db.models.functions import Coalesce, Replace
 
 from . import registry
-from .models import Document, IndexedFile, Page
+from .models import Document, IndexedFile, Page, TableRow
 
 MIN_QUERY_LENGTH = 2
 SNIPPET_RADIUS = 80
@@ -119,6 +119,39 @@ def _objects_for(pages):
         for pk, obj in model._default_manager.in_bulk(ids).items():
             objects[(content_type.id, pk)] = obj
     return objects
+
+
+def _uploaded_between(matches, document, date_from, date_to):
+    """Keep matches whose `document` was uploaded on those days (Indian
+    time), both included."""
+    # Nothing is uploaded before date.min, and it can't be converted to UTC.
+    if date_from and date_from > date.min:
+        start = datetime.combine(date_from, time.min, tzinfo=IST)
+        matches = matches.filter(**{f"{document}__uploaded_at__gte": start})
+    if date_to:
+        end = datetime.combine(date_to, time.max, tzinfo=IST)
+        matches = matches.filter(**{f"{document}__uploaded_at__lte": end})
+    return matches
+
+
+def search_table_rows(query, limit=20, date_from=None, date_to=None):
+    """Find table rows with a cell that contains the query, newest documents
+    first, with the same dates as search_pages. Tables we aren't sure about
+    are never searched."""
+    query = " ".join(query.split())
+    if len(query) < MIN_QUERY_LENGTH:
+        return []
+
+    # TableRow.text has a line break between cells and the query can't have
+    # one, so a match is always inside one cell.
+    rows = _uploaded_between(TableRow.objects.all(), "table__document", date_from, date_to)
+    return list(
+        rows.filter(table__certain=True, text__icontains=query)
+        .select_related("table__document")
+        .order_by(
+            "-table__document__uploaded_at", "-table__document_id", "table__number", "number"
+        )[:limit]
+    )
 
 
 def _joined(field, hyphen):

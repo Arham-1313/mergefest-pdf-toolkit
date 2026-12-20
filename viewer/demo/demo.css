@@ -39,8 +39,69 @@ body {
 }
 
 .demo-main {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-width: 0;
+}
+
+.demo-viewer {
+  flex: 1;
+  min-height: 0;
+}
+
+.demo-tables {
+  max-height: 50%;
+  padding: 10px 16px;
+  overflow-y: auto;
+  border-bottom: 1px solid #d1d9e0;
+}
+
+.demo-tables summary {
+  cursor: pointer;
+}
+
+.demo-tables h2 {
+  margin: 12px 0 0;
+  font-size: 16px;
+}
+
+.demo-uncertain {
+  margin: 0 0 6px;
+}
+
+.demo-card {
+  max-width: 480px;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid #d1d9e0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.demo-card dl {
+  margin: 0 0 6px;
+}
+
+.demo-card dl div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 10px;
+  padding: 2px 0;
+}
+
+.demo-card dt {
+  color: #59636e;
+}
+
+.demo-card dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.demo-card dt,
+.demo-card dd {
+  overflow-wrap: anywhere;
 }
 
 .demo-search {
@@ -183,10 +244,20 @@ body {
     background: #1f242c;
   }
 
+  .demo-tables,
+  .demo-card {
+    border-color: #30363d;
+  }
+
+  .demo-card {
+    background: #161b22;
+  }
+
   .demo-meta,
   .demo-snippet,
   .demo-note,
-  .demo-empty {
+  .demo-empty,
+  .demo-card dt {
     color: #8b949e;
   }
 
@@ -217,16 +288,14 @@ body {
     border-right: none;
   }
 
+  /* Back, then the notice's tables, then the notice or the comparison. */
   .demo-main {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    grid-template-columns: minmax(0, 1fr);
     visibility: hidden;
   }
 
   .demo-back {
     display: block;
-    justify-self: start;
+    align-self: flex-start;
     padding: 10px 16px;
   }
 

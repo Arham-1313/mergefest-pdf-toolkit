@@ -1,0 +1,46 @@
+{
+  "title": "Registration for the spring semester",
+  "office": "Academic Affairs Office",
+  "ref": "AAO/2026/REG/55",
+  "dated": "15 December 2026",
+  "heading": "Registration for the spring semester 2026-27",
+  "blocks": [
+    {
+      "para": "Students must register for the spring semester on the academic portal."
+    },
+    {
+      "table": {
+        "label": "registration-dates",
+        "widths": [70, 48, 48],
+        "features": ["two-on-page"],
+        "rows": [
+          ["Activity", "Starts", "Ends"],
+          ["Online registration", "2 January 2027, 10:00", "5 January 2027, 17:00"],
+          ["Adding and dropping courses", "6 January 2027", "12 January 2027"],
+          ["Late registration with fee", "13 January 2027", "16 January 2027"]
+        ],
+        "headingStyle": "shaded"
+      }
+    },
+    {
+      "para": "Late registration is allowed only with the late fee below:"
+    },
+    {
+      "table": {
+        "label": "late-registration-fee",
+        "widths": [100, 66],
+        "features": ["two-on-page"],
+        "rows": [
+          ["Registered on", "Late fee (Rs.)"],
+          ["13 or 14 January 2027", "1,000"],
+          ["15 or 16 January 2027", "2,000"]
+        ],
+        "headingStyle": "shaded"
+      }
+    }
+  ],
+  "signature": {
+    "name": "Assistant Registrar (Academics)",
+    "post": "For Dean, Academic Affairs"
+  }
+}

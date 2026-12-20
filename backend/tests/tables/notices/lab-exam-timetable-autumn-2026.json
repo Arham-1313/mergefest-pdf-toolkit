@@ -1,0 +1,67 @@
+{
+  "title": "Laboratory examination timetable",
+  "office": "Academic Affairs Office",
+  "ref": "AAO/2026/EXAM/436",
+  "dated": "2 December 2026",
+  "heading": "Laboratory examination timetable",
+  "blocks": [
+    {
+      "para": "Laboratory examinations will be held in the respective laboratories. Students must bring their record books."
+    },
+    {
+      "table": {
+        "label": "lab-timetable",
+        "widths": [44, 36, 40, 46],
+        "breakAfterRow": 28,
+        "repeatHeading": false,
+        "rows": [
+          ["Laboratory course", "Batch", "Date", "Time"],
+          ["CSN-208", "Batch A1", "12 Dec 2026", "09:00 - 12:00"],
+          ["ECN-212", "Batch B2", "14 Dec 2026", "14:00 - 17:00"],
+          ["EEN-211", "Batch C3", "15 Dec 2026", "09:00 - 12:00"],
+          ["MEN-247", "Batch D1", "16 Dec 2026", "14:00 - 17:00"],
+          ["CEN-222", "Batch A2", "17 Dec 2026", "09:00 - 12:00"],
+          ["CHN-295", "Batch B3", "18 Dec 2026", "14:00 - 17:00"],
+          ["MAN-286", "Batch C1", "19 Dec 2026", "09:00 - 12:00"],
+          ["PHN-240", "Batch D2", "21 Dec 2026", "14:00 - 17:00"],
+          ["CSN-233", "Batch A3", "22 Dec 2026", "09:00 - 12:00"],
+          ["ECN-278", "Batch B1", "12 Dec 2026", "14:00 - 17:00"],
+          ["EEN-228", "Batch C2", "14 Dec 2026", "09:00 - 12:00"],
+          ["MEN-278", "Batch D3", "15 Dec 2026", "14:00 - 17:00"],
+          ["CEN-205", "Batch A1", "16 Dec 2026", "09:00 - 12:00"],
+          ["CHN-275", "Batch B2", "17 Dec 2026", "14:00 - 17:00"],
+          ["MAN-288", "Batch C3", "18 Dec 2026", "09:00 - 12:00"],
+          ["PHN-221", "Batch D1", "19 Dec 2026", "14:00 - 17:00"],
+          ["CSN-256", "Batch A2", "21 Dec 2026", "09:00 - 12:00"],
+          ["ECN-282", "Batch B3", "22 Dec 2026", "14:00 - 17:00"],
+          ["EEN-251", "Batch C1", "12 Dec 2026", "09:00 - 12:00"],
+          ["MEN-293", "Batch D2", "14 Dec 2026", "14:00 - 17:00"],
+          ["CEN-266", "Batch A3", "15 Dec 2026", "09:00 - 12:00"],
+          ["CHN-248", "Batch B1", "16 Dec 2026", "14:00 - 17:00"],
+          ["MAN-270", "Batch C2", "17 Dec 2026", "09:00 - 12:00"],
+          ["PHN-257", "Batch D3", "18 Dec 2026", "14:00 - 17:00"],
+          ["CSN-265", "Batch A1", "19 Dec 2026", "09:00 - 12:00"],
+          ["ECN-235", "Batch B2", "21 Dec 2026", "14:00 - 17:00"],
+          ["EEN-205", "Batch C3", "22 Dec 2026", "09:00 - 12:00"],
+          ["MEN-204", "Batch D1", "12 Dec 2026", "14:00 - 17:00"],
+          ["CEN-247", "Batch A2", "14 Dec 2026", "09:00 - 12:00"],
+          ["CHN-260", "Batch B3", "15 Dec 2026", "14:00 - 17:00"],
+          ["MAN-241", "Batch C1", "16 Dec 2026", "09:00 - 12:00"],
+          ["PHN-249", "Batch D2", "17 Dec 2026", "14:00 - 17:00"],
+          ["CSN-255", "Batch A3", "18 Dec 2026", "09:00 - 12:00"],
+          ["ECN-268", "Batch B1", "19 Dec 2026", "14:00 - 17:00"],
+          ["EEN-222", "Batch C2", "21 Dec 2026", "09:00 - 12:00"],
+          ["MEN-272", "Batch D3", "22 Dec 2026", "14:00 - 17:00"],
+          ["CEN-223", "Batch A1", "12 Dec 2026", "09:00 - 12:00"],
+          ["CHN-231", "Batch B2", "14 Dec 2026", "14:00 - 17:00"],
+          ["MAN-230", "Batch C3", "15 Dec 2026", "09:00 - 12:00"],
+          ["PHN-204", "Batch D1", "16 Dec 2026", "14:00 - 17:00"]
+        ]
+      }
+    }
+  ],
+  "signature": {
+    "name": "Assistant Registrar (Academics)",
+    "post": "For Dean, Academic Affairs"
+  }
+}
