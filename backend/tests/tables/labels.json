@@ -1,0 +1,908 @@
+{
+  "about": "What every table in the sample notices really contains, written by scripts/make_samples.py. `file` is relative to the repo. `rows` is the whole table, heading rows first; a merged cell's text is repeated in every row and column it covers, and `spans` says which cells were merged (row and col of the top left one, counted from 0). `pageRows` says which rows are drawn on which page. A notice with no tables has an empty list.",
+  "tableCount": 28,
+  "documents": [
+    {
+      "file": "samples/exam-schedule-autumn-2026.pdf",
+      "pageCount": 2,
+      "tables": [
+        {
+          "id": "exam-slots",
+          "pages": [1],
+          "borders": "all",
+          "features": [],
+          "headingRows": 1,
+          "rows": [
+            ["Date", "Forenoon (09:30-12:30)", "Afternoon (14:30-17:30)"],
+            ["12 Dec 2026", "Slot A1, A2", "Slot B1"],
+            ["13 Dec 2026", "Slot C1", "Slot D1, D2"],
+            ["15 Dec 2026", "Slot E1", "Slot F1"],
+            ["16 Dec 2026", "Slot G1, G2", "Slot H1"],
+            ["17 Dec 2026", "Slot A3", "Slot B2, B3"],
+            ["19 Dec 2026", "Slot C2", "Slot D3"],
+            ["20 Dec 2026", "Slot E2, E3", "Slot F2"],
+            ["22 Dec 2026", "Slot G3", "Slot H2, H3"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 9}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "samples/hostel-fee-spring-2027.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "hostel-fee",
+          "pages": [1],
+          "borders": "all",
+          "features": [],
+          "headingRows": 1,
+          "rows": [
+            ["Item", "Amount (Rs.)"],
+            ["Hostel seat rent", "12,500"],
+            ["Mess advance", "24,000"],
+            ["Electricity and water", "3,200"],
+            ["Bhawan maintenance", "1,800"],
+            ["Total", "41,500"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 6}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "samples/internship-registration-2027.pdf",
+      "pageCount": 1,
+      "tables": []
+    },
+    {
+      "file": "samples/library-rules.pdf",
+      "pageCount": 1,
+      "tables": []
+    },
+    {
+      "file": "samples/sports-winter-timings-scan.pdf",
+      "pageCount": 1,
+      "tables": []
+    },
+    {
+      "file": "samples/winter-vacation-two-columns.pdf",
+      "pageCount": 1,
+      "tables": []
+    },
+    {
+      "file": "samples/bhawan-day-tagged.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "bhawan-day-programme",
+          "pages": [1],
+          "borders": "all",
+          "features": [],
+          "headingRows": 1,
+          "rows": [
+            ["Time", "Event", "Venue"],
+            ["17:00", "Opening and welcome", "Bhawan lawns"],
+            ["17:30", "Quiz for first year students", "Common room"],
+            ["19:00", "Cultural programme", "Bhawan lawns"],
+            ["20:30", "Dinner", "Bhawan mess"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 5}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/pdfs/academic-fee-spring-2027.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "academic-fee",
+          "pages": [1],
+          "borders": "all",
+          "features": ["colspan", "rowspan", "two-heading-rows", "two-on-page"],
+          "headingRows": 2,
+          "rows": [
+            ["Item", "Fee per semester (Rs.)", "Fee per semester (Rs.)"],
+            ["Item", "B.Tech., B.Arch.", "M.Tech., M.Sc."],
+            ["Tuition fee", "100,000", "25,000"],
+            ["Examination fee", "2,500", "2,500"],
+            ["Student activities", "1,800", "1,200"],
+            ["Medical and insurance", "1,000", "1,000"],
+            ["Library and e-resources", "2,000", "2,000"],
+            ["Total", "107,300", "31,700"]
+          ],
+          "spans": [
+            {"row": 0, "col": 0, "rowspan": 2, "colspan": 1},
+            {"row": 0, "col": 1, "rowspan": 1, "colspan": 2}
+          ],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 8}
+          ]
+        },
+        {
+          "id": "fee-instalments",
+          "pages": [1],
+          "borders": "all",
+          "features": ["two-on-page"],
+          "headingRows": 1,
+          "rows": [
+            ["Instalment", "Amount", "Last date"],
+            ["First", "60% of the total", "20 December 2026"],
+            ["Second", "40% of the total", "31 January 2027"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 3}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/pdfs/bus-timings-winter-break.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "bus-timings",
+          "pages": [1],
+          "borders": "none",
+          "features": [],
+          "headingRows": 1,
+          "rows": [
+            ["Route", "Starts from", "Leaves at", "Returns at"],
+            ["Railway station", "Main gate", "07:15", "08:30"],
+            ["Railway station", "Main gate", "17:45", "19:00"],
+            ["Bus stand", "Hospital gate", "09:00", "10:15"],
+            ["Haridwar", "Main gate", "10:30", "16:00"],
+            ["Dehradun airport", "Main gate", "05:30", "13:00"],
+            ["Saharanpur campus", "Main gate", "08:00", "18:30"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 7}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/pdfs/convocation-rehearsal-2026.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "convocation-rehearsal",
+          "pages": [1],
+          "borders": "minimal",
+          "features": [],
+          "headingRows": 1,
+          "rows": [
+            ["Time", "Event", "Venue"],
+            ["09:00", "Collection of gowns", "Students' Activity Centre"],
+            ["10:30", "Rehearsal", "Convocation Hall"],
+            ["13:00", "Lunch for graduating students", "Bhawan messes"],
+            ["15:00", "Group photographs by department", "Main building lawns"],
+            ["17:30", "Return of gowns", "Students' Activity Centre"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 6}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/pdfs/counselling-sessions-january-2027.pdf",
+      "pageCount": 2,
+      "tables": [
+        {
+          "id": "counselling-slots",
+          "pages": [1, 2],
+          "borders": "all",
+          "features": ["continued", "rowspan"],
+          "headingRows": 1,
+          "rows": [
+            ["Department", "Year", "Date", "Time"],
+            ["Architecture", "First year", "11 Jan 2027", "16:00 - 17:00"],
+            ["Architecture", "Second year", "11 Jan 2027", "17:30 - 18:30"],
+            ["Architecture", "Third year", "12 Jan 2027", "16:00 - 17:00"],
+            ["Architecture", "Fourth year", "12 Jan 2027", "17:30 - 18:30"],
+            ["Chemical", "First year", "13 Jan 2027", "16:00 - 17:00"],
+            ["Chemical", "Second year", "13 Jan 2027", "17:30 - 18:30"],
+            ["Chemical", "Third year", "14 Jan 2027", "16:00 - 17:00"],
+            ["Chemical", "Fourth year", "14 Jan 2027", "17:30 - 18:30"],
+            ["Civil", "First year", "15 Jan 2027", "16:00 - 17:00"],
+            ["Civil", "Second year", "15 Jan 2027", "17:30 - 18:30"],
+            ["Civil", "Third year", "18 Jan 2027", "16:00 - 17:00"],
+            ["Civil", "Fourth year", "18 Jan 2027", "17:30 - 18:30"],
+            ["Computer Science", "First year", "19 Jan 2027", "16:00 - 17:00"],
+            ["Computer Science", "Second year", "19 Jan 2027", "17:30 - 18:30"],
+            ["Computer Science", "Third year", "20 Jan 2027", "16:00 - 17:00"],
+            ["Computer Science", "Fourth year", "20 Jan 2027", "17:30 - 18:30"],
+            ["Electrical", "First year", "21 Jan 2027", "16:00 - 17:00"],
+            ["Electrical", "Second year", "21 Jan 2027", "17:30 - 18:30"],
+            ["Electrical", "Third year", "22 Jan 2027", "16:00 - 17:00"],
+            ["Electrical", "Fourth year", "22 Jan 2027", "17:30 - 18:30"],
+            ["Electronics", "First year", "25 Jan 2027", "16:00 - 17:00"],
+            ["Electronics", "Second year", "25 Jan 2027", "17:30 - 18:30"],
+            ["Electronics", "Third year", "26 Jan 2027", "16:00 - 17:00"],
+            ["Electronics", "Fourth year", "26 Jan 2027", "17:30 - 18:30"],
+            ["Mechanical", "First year", "27 Jan 2027", "16:00 - 17:00"],
+            ["Mechanical", "Second year", "27 Jan 2027", "17:30 - 18:30"],
+            ["Mechanical", "Third year", "28 Jan 2027", "16:00 - 17:00"],
+            ["Mechanical", "Fourth year", "28 Jan 2027", "17:30 - 18:30"],
+            ["Metallurgy", "First year", "29 Jan 2027", "16:00 - 17:00"],
+            ["Metallurgy", "Second year", "29 Jan 2027", "17:30 - 18:30"],
+            ["Metallurgy", "Third year", "1 Feb 2027", "16:00 - 17:00"],
+            ["Metallurgy", "Fourth year", "1 Feb 2027", "17:30 - 18:30"],
+            ["Physics", "First year", "2 Feb 2027", "16:00 - 17:00"],
+            ["Physics", "Second year", "2 Feb 2027", "17:30 - 18:30"],
+            ["Physics", "Third year", "3 Feb 2027", "16:00 - 17:00"],
+            ["Physics", "Fourth year", "3 Feb 2027", "17:30 - 18:30"],
+            ["Mathematics", "First year", "4 Feb 2027", "16:00 - 17:00"],
+            ["Mathematics", "Second year", "4 Feb 2027", "17:30 - 18:30"],
+            ["Mathematics", "Third year", "5 Feb 2027", "16:00 - 17:00"],
+            ["Mathematics", "Fourth year", "5 Feb 2027", "17:30 - 18:30"]
+          ],
+          "spans": [
+            {"row": 1, "col": 0, "rowspan": 4, "colspan": 1},
+            {"row": 5, "col": 0, "rowspan": 4, "colspan": 1},
+            {"row": 9, "col": 0, "rowspan": 4, "colspan": 1},
+            {"row": 13, "col": 0, "rowspan": 4, "colspan": 1},
+            {"row": 17, "col": 0, "rowspan": 4, "colspan": 1},
+            {"row": 21, "col": 0, "rowspan": 4, "colspan": 1},
+            {"row": 25, "col": 0, "rowspan": 4, "colspan": 1},
+            {"row": 29, "col": 0, "rowspan": 4, "colspan": 1},
+            {"row": 33, "col": 0, "rowspan": 4, "colspan": 1},
+            {"row": 37, "col": 0, "rowspan": 4, "colspan": 1}
+          ],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 25},
+            {"page": 2, "from": 25, "to": 41}
+          ],
+          "headingRepeated": true
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/pdfs/course-exam-timetable-autumn-2026.pdf",
+      "pageCount": 2,
+      "tables": [
+        {
+          "id": "course-timetable",
+          "pages": [1, 2],
+          "borders": "all",
+          "features": ["continued", "multiline"],
+          "headingRows": 1,
+          "rows": [
+            ["Course code", "Course name", "Date", "Session"],
+            ["CSN-218", "Signals and Systems", "12 Dec 2026", "Forenoon"],
+            ["ECN-273", "Digital Logic Design", "14 Dec 2026", "Afternoon"],
+            ["EEN-298", "Heat and Mass Transfer", "15 Dec 2026", "Forenoon"],
+            ["MEN-209", "Data Structures (with tutorial and laboratory component)", "16 Dec 2026", "Afternoon"],
+            ["CEN-233", "Probability and Statistics", "17 Dec 2026", "Forenoon"],
+            ["CHN-216", "Computer Networks", "18 Dec 2026", "Afternoon"],
+            ["MAN-264", "Control Systems", "19 Dec 2026", "Forenoon"],
+            ["PHN-298", "Engineering Mechanics", "21 Dec 2026", "Afternoon"],
+            ["CSN-258", "Power Systems", "22 Dec 2026", "Forenoon"],
+            ["ECN-261", "Soil Mechanics", "12 Dec 2026", "Afternoon"],
+            ["EEN-284", "Fluid Mechanics (with tutorial and laboratory component)", "14 Dec 2026", "Forenoon"],
+            ["MEN-249", "Structural Analysis", "15 Dec 2026", "Afternoon"],
+            ["CEN-227", "Machine Design", "16 Dec 2026", "Forenoon"],
+            ["CHN-213", "Thermodynamics", "17 Dec 2026", "Afternoon"],
+            ["MAN-263", "Organic Chemistry", "18 Dec 2026", "Forenoon"],
+            ["PHN-204", "Linear Algebra", "19 Dec 2026", "Afternoon"],
+            ["CSN-250", "Signals and Systems", "21 Dec 2026", "Forenoon"],
+            ["ECN-256", "Digital Logic Design (with tutorial and laboratory component)", "22 Dec 2026", "Afternoon"],
+            ["EEN-278", "Heat and Mass Transfer", "12 Dec 2026", "Forenoon"],
+            ["MEN-298", "Data Structures", "14 Dec 2026", "Afternoon"],
+            ["CEN-201", "Probability and Statistics", "15 Dec 2026", "Forenoon"],
+            ["CHN-290", "Computer Networks", "16 Dec 2026", "Afternoon"],
+            ["MAN-258", "Control Systems", "17 Dec 2026", "Forenoon"],
+            ["PHN-235", "Engineering Mechanics", "18 Dec 2026", "Afternoon"],
+            ["CSN-293", "Power Systems (with tutorial and laboratory component)", "19 Dec 2026", "Forenoon"],
+            ["ECN-230", "Soil Mechanics", "21 Dec 2026", "Afternoon"],
+            ["EEN-276", "Fluid Mechanics", "22 Dec 2026", "Forenoon"],
+            ["MEN-214", "Structural Analysis", "12 Dec 2026", "Afternoon"],
+            ["CEN-241", "Machine Design", "14 Dec 2026", "Forenoon"],
+            ["CHN-204", "Thermodynamics", "15 Dec 2026", "Afternoon"],
+            ["MAN-203", "Organic Chemistry", "16 Dec 2026", "Forenoon"],
+            ["PHN-204", "Linear Algebra (with tutorial and laboratory component)", "17 Dec 2026", "Afternoon"],
+            ["CSN-284", "Signals and Systems", "18 Dec 2026", "Forenoon"],
+            ["ECN-270", "Digital Logic Design", "19 Dec 2026", "Afternoon"],
+            ["EEN-202", "Heat and Mass Transfer", "21 Dec 2026", "Forenoon"],
+            ["MEN-249", "Data Structures", "22 Dec 2026", "Afternoon"],
+            ["CEN-288", "Probability and Statistics", "12 Dec 2026", "Forenoon"],
+            ["CHN-228", "Computer Networks", "14 Dec 2026", "Afternoon"],
+            ["MAN-255", "Control Systems (with tutorial and laboratory component)", "15 Dec 2026", "Forenoon"],
+            ["PHN-293", "Engineering Mechanics", "16 Dec 2026", "Afternoon"],
+            ["CSN-204", "Power Systems", "17 Dec 2026", "Forenoon"],
+            ["ECN-268", "Soil Mechanics", "18 Dec 2026", "Afternoon"],
+            ["EEN-229", "Fluid Mechanics", "19 Dec 2026", "Forenoon"],
+            ["MEN-298", "Structural Analysis", "21 Dec 2026", "Afternoon"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 25},
+            {"page": 2, "from": 25, "to": 45}
+          ],
+          "headingRepeated": true
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/pdfs/holidays-2027.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "holidays-2027",
+          "pages": [1],
+          "borders": "all",
+          "features": [],
+          "headingRows": 1,
+          "rows": [
+            ["Holiday", "Date", "Day"],
+            ["Republic Day", "26 Jan 2027", "Tuesday"],
+            ["Maha Shivratri", "6 Mar 2027", "Saturday"],
+            ["Id-ul-Fitr", "10 Mar 2027", "Wednesday"],
+            ["Holi", "22 Mar 2027", "Monday"],
+            ["Good Friday", "26 Mar 2027", "Friday"],
+            ["Mahavir Jayanti", "18 Apr 2027", "Sunday"],
+            ["Id-ul-Zuha", "17 May 2027", "Monday"],
+            ["Buddha Purnima", "20 May 2027", "Thursday"],
+            ["Muharram", "15 Jun 2027", "Tuesday"],
+            ["Independence Day", "15 Aug 2027", "Sunday"],
+            ["Janmashtami", "25 Aug 2027", "Wednesday"],
+            ["Milad-un-Nabi", "14 Sep 2027", "Tuesday"],
+            ["Gandhi Jayanti", "2 Oct 2027", "Saturday"],
+            ["Dussehra", "9 Oct 2027", "Saturday"],
+            ["Diwali", "29 Oct 2027", "Friday"],
+            ["Guru Nanak Jayanti", "14 Nov 2027", "Sunday"],
+            ["Christmas", "25 Dec 2027", "Saturday"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 18}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/pdfs/hospital-opd-timings-2027.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "hospital-opd",
+          "pages": [1],
+          "borders": "all",
+          "features": ["colspan"],
+          "headingRows": 1,
+          "rows": [
+            ["Clinic", "Days", "Time"],
+            ["General medicine", "Monday to Saturday", "08:00 - 13:00 and 16:00 - 19:00"],
+            ["Dental", "Monday, Wednesday, Friday", "09:00 - 13:00"],
+            ["Eye", "Tuesday and Thursday", "10:00 - 13:00"],
+            ["Psychiatry", "Saturday", "10:00 - 14:00"],
+            ["Emergency", "Open round the clock on all days", "Open round the clock on all days"]
+          ],
+          "spans": [
+            {"row": 5, "col": 1, "rowspan": 1, "colspan": 2}
+          ],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 6}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/pdfs/hostel-fines-2026.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "hostel-fines",
+          "pages": [1],
+          "borders": "all",
+          "features": ["empty-cells"],
+          "headingRows": 1,
+          "rows": [
+            ["Rule broken", "First time (Rs.)", "Second time (Rs.)", "After that"],
+            ["Late entry without permission", "500", "1,000", "Committee"],
+            ["Cooking in the room", "1,000", "2,500", ""],
+            ["Damage to bhawan property", "Cost of repair", "Cost of repair", "Committee"],
+            ["Unauthorised guest", "2,000", "", ""],
+            ["Ragging", "", "", "Committee"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 6}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/pdfs/internship-schedule-phase-1-2027.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "internship-phase-1",
+          "pages": [1],
+          "borders": "none",
+          "features": ["multiline"],
+          "headingRows": 1,
+          "rows": [
+            ["Date", "Companies", "What happens"],
+            ["6 Jan 2027", "Software and data", "Online assessments, from 18:00"],
+            ["8 Jan 2027", "Core engineering", "Online assessments, from 10:00 and group discussions in the afternoon"],
+            ["11 Jan 2027", "Finance and consulting", "Case study rounds"],
+            ["13 Jan 2027", "All", "Interviews, 08:00 onwards in the lecture hall complex"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 5}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/pdfs/lab-exam-timetable-autumn-2026.pdf",
+      "pageCount": 2,
+      "tables": [
+        {
+          "id": "lab-timetable",
+          "pages": [1, 2],
+          "borders": "all",
+          "features": ["continued-no-heading"],
+          "headingRows": 1,
+          "rows": [
+            ["Laboratory course", "Batch", "Date", "Time"],
+            ["CSN-208", "Batch A1", "12 Dec 2026", "09:00 - 12:00"],
+            ["ECN-212", "Batch B2", "14 Dec 2026", "14:00 - 17:00"],
+            ["EEN-211", "Batch C3", "15 Dec 2026", "09:00 - 12:00"],
+            ["MEN-247", "Batch D1", "16 Dec 2026", "14:00 - 17:00"],
+            ["CEN-222", "Batch A2", "17 Dec 2026", "09:00 - 12:00"],
+            ["CHN-295", "Batch B3", "18 Dec 2026", "14:00 - 17:00"],
+            ["MAN-286", "Batch C1", "19 Dec 2026", "09:00 - 12:00"],
+            ["PHN-240", "Batch D2", "21 Dec 2026", "14:00 - 17:00"],
+            ["CSN-233", "Batch A3", "22 Dec 2026", "09:00 - 12:00"],
+            ["ECN-278", "Batch B1", "12 Dec 2026", "14:00 - 17:00"],
+            ["EEN-228", "Batch C2", "14 Dec 2026", "09:00 - 12:00"],
+            ["MEN-278", "Batch D3", "15 Dec 2026", "14:00 - 17:00"],
+            ["CEN-205", "Batch A1", "16 Dec 2026", "09:00 - 12:00"],
+            ["CHN-275", "Batch B2", "17 Dec 2026", "14:00 - 17:00"],
+            ["MAN-288", "Batch C3", "18 Dec 2026", "09:00 - 12:00"],
+            ["PHN-221", "Batch D1", "19 Dec 2026", "14:00 - 17:00"],
+            ["CSN-256", "Batch A2", "21 Dec 2026", "09:00 - 12:00"],
+            ["ECN-282", "Batch B3", "22 Dec 2026", "14:00 - 17:00"],
+            ["EEN-251", "Batch C1", "12 Dec 2026", "09:00 - 12:00"],
+            ["MEN-293", "Batch D2", "14 Dec 2026", "14:00 - 17:00"],
+            ["CEN-266", "Batch A3", "15 Dec 2026", "09:00 - 12:00"],
+            ["CHN-248", "Batch B1", "16 Dec 2026", "14:00 - 17:00"],
+            ["MAN-270", "Batch C2", "17 Dec 2026", "09:00 - 12:00"],
+            ["PHN-257", "Batch D3", "18 Dec 2026", "14:00 - 17:00"],
+            ["CSN-265", "Batch A1", "19 Dec 2026", "09:00 - 12:00"],
+            ["ECN-235", "Batch B2", "21 Dec 2026", "14:00 - 17:00"],
+            ["EEN-205", "Batch C3", "22 Dec 2026", "09:00 - 12:00"],
+            ["MEN-204", "Batch D1", "12 Dec 2026", "14:00 - 17:00"],
+            ["CEN-247", "Batch A2", "14 Dec 2026", "09:00 - 12:00"],
+            ["CHN-260", "Batch B3", "15 Dec 2026", "14:00 - 17:00"],
+            ["MAN-241", "Batch C1", "16 Dec 2026", "09:00 - 12:00"],
+            ["PHN-249", "Batch D2", "17 Dec 2026", "14:00 - 17:00"],
+            ["CSN-255", "Batch A3", "18 Dec 2026", "09:00 - 12:00"],
+            ["ECN-268", "Batch B1", "19 Dec 2026", "14:00 - 17:00"],
+            ["EEN-222", "Batch C2", "21 Dec 2026", "09:00 - 12:00"],
+            ["MEN-272", "Batch D3", "22 Dec 2026", "14:00 - 17:00"],
+            ["CEN-223", "Batch A1", "12 Dec 2026", "09:00 - 12:00"],
+            ["CHN-231", "Batch B2", "14 Dec 2026", "14:00 - 17:00"],
+            ["MAN-230", "Batch C3", "15 Dec 2026", "09:00 - 12:00"],
+            ["PHN-204", "Batch D1", "16 Dec 2026", "14:00 - 17:00"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 29},
+            {"page": 2, "from": 29, "to": 41}
+          ],
+          "headingRepeated": false
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/pdfs/library-hours-exams-2026.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "library-hours",
+          "pages": [1],
+          "borders": "none",
+          "features": ["multiline"],
+          "headingRows": 1,
+          "rows": [
+            ["Section", "Monday to Friday", "Saturday, Sunday and holidays"],
+            ["Ground floor reading hall", "Open round the clock", "Open round the clock"],
+            ["Circulation counter", "09:00 - 20:00", "10:00 - 17:00 (no issue of new books)"],
+            ["Periodicals section", "09:00 - 17:30", "Closed"],
+            ["Digital library", "08:00 - 23:00 (institute network only)", "10:00 - 20:00"],
+            ["Book bank", "10:00 - 16:00", "Closed"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 6}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/pdfs/mess-timings-winter-2026.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "mess-timings",
+          "pages": [1],
+          "borders": "all",
+          "features": ["multiline"],
+          "headingRows": 1,
+          "rows": [
+            ["Meal", "Monday to Saturday", "Sunday and holidays"],
+            ["Breakfast", "07:30 - 09:30 (milk and tea till 10:00)", "08:00 - 10:30"],
+            ["Lunch", "12:15 - 14:15", "12:30 - 14:30"],
+            ["Evening snacks", "17:00 - 18:00", "17:00 - 18:00 (no snacks on the first Sunday of the month)"],
+            ["Dinner", "19:45 - 21:45", "19:45 - 22:00 (special dinner on Sundays)"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 5}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/pdfs/midsem-schedule-spring-2027.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "midsem-schedule",
+          "pages": [1],
+          "borders": "all",
+          "features": ["rowspan"],
+          "headingRows": 1,
+          "rows": [
+            ["Date", "Session", "Time", "Courses"],
+            ["22 Feb 2027", "Forenoon", "09:30 - 11:00", "MAN-101, PHN-101"],
+            ["22 Feb 2027", "Afternoon", "14:00 - 15:30", "CSN-103, EEN-112"],
+            ["23 Feb 2027", "Forenoon", "09:30 - 11:00", "CYN-102, MIN-106"],
+            ["23 Feb 2027", "Afternoon", "14:00 - 15:30", "HSN-001, ESN-110"],
+            ["24 Feb 2027", "Forenoon", "09:30 - 11:00", "MAN-102, PHN-104"],
+            ["24 Feb 2027", "Afternoon", "14:00 - 15:30", "ECN-104, CEN-105"],
+            ["25 Feb 2027", "Forenoon", "09:30 - 11:00", "EEN-113, MEN-108"],
+            ["25 Feb 2027", "Afternoon", "14:00 - 15:30", "CHN-102, ARN-101"]
+          ],
+          "spans": [
+            {"row": 1, "col": 0, "rowspan": 2, "colspan": 1},
+            {"row": 3, "col": 0, "rowspan": 2, "colspan": 1},
+            {"row": 5, "col": 0, "rowspan": 2, "colspan": 1},
+            {"row": 7, "col": 0, "rowspan": 2, "colspan": 1}
+          ],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 9}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/pdfs/physics-lab-schedule-spring-2027.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "physics-lab",
+          "pages": [1],
+          "borders": "all",
+          "features": ["multiline"],
+          "headingRows": 1,
+          "rows": [
+            ["Day", "Batch", "Experiments", "Time", "Room"],
+            ["Monday", "P1, P2", "Optics: Newton's rings, diffraction grating", "14:00 - 17:00", "PL-101"],
+            ["Tuesday", "P3, P4", "Electricity: potentiometer, meter bridge", "14:00 - 17:00", "PL-102"],
+            ["Wednesday", "P5", "Optics: polarimeter", "09:00 - 12:00", "PL-101"],
+            ["Thursday", "P6, P7", "Modern physics: Planck's constant, Photoelectric effect", "14:00 - 17:00", "PL-103"],
+            ["Friday", "P8", "Make-up laboratory (by appointment)", "09:00 - 12:00", "PL-102"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 6}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/pdfs/scholarships-2026-27.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "scholarships",
+          "pages": [1],
+          "borders": "horizontal-lines",
+          "features": ["multiline"],
+          "headingRows": 1,
+          "rows": [
+            ["Scholarship", "Amount per year (Rs.)", "Who can apply"],
+            ["Merit-cum-means", "60,000", "UG students with family income below Rs. 8 lakh"],
+            ["Institute free studentship", "Full tuition fee", "UG students with family income below Rs. 5 lakh"],
+            ["Alumni endowment", "25,000", "Second and third year students with CGPA 8.0 or above"],
+            ["Sports excellence", "15,000", "Students who represented the institute at the inter-IIT meet"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 5}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/pdfs/seating-plan-19-dec-2026.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "seating-plan",
+          "pages": [1],
+          "borders": "all",
+          "features": [],
+          "headingRows": 1,
+          "rows": [
+            ["Branch and year", "Course", "Room", "Block"],
+            ["CSE, second year", "CSN-301", "LHC-001", "Lecture hall complex"],
+            ["ECE, second year", "ECN-302", "LHC-202", "New lecture hall complex"],
+            ["EE, second year", "EEN-303", "LHC-201", "Lecture hall complex"],
+            ["ME, second year", "MEN-304", "LHC-102", "New lecture hall complex"],
+            ["CE, second year", "CEN-305", "LHC-101", "Lecture hall complex"],
+            ["CHE, second year", "CHN-306", "LHC-002", "New lecture hall complex"],
+            ["CSE, third year", "CSN-307", "LHC-001", "Lecture hall complex"],
+            ["ECE, third year", "ECN-308", "LHC-202", "New lecture hall complex"],
+            ["EE, third year", "EEN-309", "LHC-201", "Lecture hall complex"],
+            ["ME, third year", "MEN-310", "LHC-102", "New lecture hall complex"],
+            ["CE, third year", "CEN-311", "LHC-101", "Lecture hall complex"],
+            ["CHE, third year", "CHN-312", "LHC-002", "New lecture hall complex"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 13}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/pdfs/sports-grounds-january-2027.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "sports-grounds",
+          "pages": [1],
+          "borders": "all",
+          "features": ["colspan", "rowspan"],
+          "headingRows": 1,
+          "rows": [
+            ["Ground", "Monday to Friday", "Saturday", "Sunday"],
+            ["Athletics track", "06:00 - 08:00", "06:00 - 09:00", "Closed"],
+            ["Athletics track", "16:00 - 18:30", "16:00 - 18:30", "Closed"],
+            ["Hockey ground", "Closed for relaying of turf until 15 January 2027", "Closed for relaying of turf until 15 January 2027", "Closed for relaying of turf until 15 January 2027"],
+            ["Football ground", "16:00 - 18:30", "07:00 - 10:00", "07:00 - 10:00"],
+            ["Cricket ground", "Booked for the inter-bhawan tournament", "Booked for the inter-bhawan tournament", "07:00 - 17:00"]
+          ],
+          "spans": [
+            {"row": 1, "col": 0, "rowspan": 2, "colspan": 1},
+            {"row": 1, "col": 3, "rowspan": 2, "colspan": 1},
+            {"row": 3, "col": 1, "rowspan": 1, "colspan": 3},
+            {"row": 5, "col": 1, "rowspan": 1, "colspan": 2}
+          ],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 6}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/pdfs/spring-registration-2027.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "registration-dates",
+          "pages": [1],
+          "borders": "all",
+          "features": ["two-on-page"],
+          "headingRows": 1,
+          "rows": [
+            ["Activity", "Starts", "Ends"],
+            ["Online registration", "2 January 2027, 10:00", "5 January 2027, 17:00"],
+            ["Adding and dropping courses", "6 January 2027", "12 January 2027"],
+            ["Late registration with fee", "13 January 2027", "16 January 2027"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 4}
+          ]
+        },
+        {
+          "id": "late-registration-fee",
+          "pages": [1],
+          "borders": "all",
+          "features": ["two-on-page"],
+          "headingRows": 1,
+          "rows": [
+            ["Registered on", "Late fee (Rs.)"],
+            ["13 or 14 January 2027", "1,000"],
+            ["15 or 16 January 2027", "2,000"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 3}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/pdfs/winter-break-leaving-campus.pdf",
+      "pageCount": 1,
+      "tables": []
+    },
+    {
+      "file": "backend/tests/tables/word/document-check-january-2027.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "word-document-check",
+          "pages": [1],
+          "borders": "all",
+          "features": ["colspan", "empty-cells", "rowspan", "two-heading-rows"],
+          "headingRows": 2,
+          "rows": [
+            ["Programme", "Document check", "Document check", "Venue", "Remarks"],
+            ["Programme", "Date", "Time", "Venue", "Remarks"],
+            ["B.Tech. first year", "4 Jan 2027", "09:30 – 13:00", "Multi-purpose hall", ""],
+            ["B.Tech. first year", "5 Jan 2027", "09:30 – 13:00", "Multi-purpose hall", "Late admissions only"],
+            ["M.Tech.", "6 Jan 2027", "10:00 – 12:30", "Multi-purpose hall", ""],
+            ["M.Sc.", "6 Jan 2027", "14:30 – 17:00", "Lecture hall complex", "Bring the original degree certificate"],
+            ["Ph.D.", "Any working day from 4 Jan to 15 Jan 2027", "Any working day from 4 Jan to 15 Jan 2027", "Academic office", ""]
+          ],
+          "spans": [
+            {"row": 0, "col": 0, "rowspan": 2, "colspan": 1},
+            {"row": 0, "col": 1, "rowspan": 1, "colspan": 2},
+            {"row": 0, "col": 3, "rowspan": 2, "colspan": 1},
+            {"row": 0, "col": 4, "rowspan": 2, "colspan": 1},
+            {"row": 2, "col": 0, "rowspan": 2, "colspan": 1},
+            {"row": 2, "col": 3, "rowspan": 3, "colspan": 1},
+            {"row": 6, "col": 1, "rowspan": 1, "colspan": 2}
+          ],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 7}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/word/quiz-dates-january-2027.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "word-quiz-dates",
+          "pages": [1],
+          "borders": "all",
+          "features": ["plain-heading", "two-on-page"],
+          "headingRows": 1,
+          "rows": [
+            ["Course", "Date", "Time", "Room"],
+            ["MAN-001 Mathematics I", "18 Jan 2027", "09:00 – 09:45", "LHC-101"],
+            ["PHN-004 Physics", "19 Jan 2027", "09:00 – 09:45", "LHC-102"],
+            ["CYN-002 Chemistry", "20 Jan 2027", "14:00 – 14:45", "LHC-101"],
+            ["EEN-112 Electrical Science", "21 Jan 2027", "14:00 – 14:45", "LHC-203"],
+            ["CSN-101 Computer Systems", "22 Jan 2027", "17:15 – 18:00", "LHC-204"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 6}
+          ]
+        },
+        {
+          "id": "word-quiz-contacts",
+          "pages": [1],
+          "borders": "all",
+          "features": ["plain-heading", "two-on-page"],
+          "headingRows": 1,
+          "rows": [
+            ["Problem", "Where to go"],
+            ["Clash between two quizzes", "Academic office counter"],
+            ["Extra time on medical grounds", "Institute hospital, then the course office"],
+            ["Missed quiz", "Course office"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 4}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/word/summer-stay-fees-2027.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "word-summer-fees",
+          "pages": [1],
+          "borders": "all",
+          "features": ["empty-cells", "word-table-style"],
+          "headingRows": 1,
+          "rows": [
+            ["Item", "Single room (Rs.)", "Shared room (Rs.)", "Last date"],
+            ["Room rent for eight weeks", "9,600", "5,400", "30 Apr 2027"],
+            ["Mess advance", "14,000", "14,000", "30 Apr 2027"],
+            ["Electricity", "1,850", "925", "7 May 2027"],
+            ["Refundable deposit", "5,000", "5,000", ""],
+            ["Late fee for each day", "100", "100", "15 May 2027"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 6}
+          ]
+        }
+      ]
+    },
+    {
+      "file": "backend/tests/tables/word/viva-schedule-february-2027.pdf",
+      "pageCount": 2,
+      "tables": [
+        {
+          "id": "word-viva-schedule",
+          "pages": [1, 2],
+          "borders": "all",
+          "features": ["continued"],
+          "headingRows": 1,
+          "rows": [
+            ["S. no.", "Date", "Subject", "Batches", "Place"],
+            ["1", "1 Feb 2027", "Surveying", "B1 and B8", "Civil lab 2"],
+            ["2", "1 Feb 2027", "Fluid mechanics", "B2 and B9", "Drawing hall 1"],
+            ["3", "2 Feb 2027", "Strength of materials", "B3 and B10", "Hydraulics lab"],
+            ["4", "2 Feb 2027", "Building drawing", "B4 and B11", "ECE lab 3"],
+            ["5", "3 Feb 2027", "Digital electronics", "B5 and B12", "Workshop hall"],
+            ["6", "3 Feb 2027", "Signals and systems", "B6 and B8", "Civil lab 2"],
+            ["7", "4 Feb 2027", "Heat transfer", "B7 and B9", "Drawing hall 1"],
+            ["8", "4 Feb 2027", "Machine drawing", "B1 and B10", "Hydraulics lab"],
+            ["9", "5 Feb 2027", "Organic chemistry", "B2 and B11", "ECE lab 3"],
+            ["10", "5 Feb 2027", "Data structures", "B3 and B12", "Workshop hall"],
+            ["11", "6 Feb 2027", "Thermodynamics and energy conversion", "B4 and B8", "Civil lab 2"],
+            ["12", "6 Feb 2027", "Control systems", "B5 and B9", "Drawing hall 1"],
+            ["13", "7 Feb 2027", "Soil mechanics", "B6 and B10", "Hydraulics lab"],
+            ["14", "7 Feb 2027", "Power electronics", "B7 and B11", "ECE lab 3"],
+            ["15", "8 Feb 2027", "Surveying", "B1 and B12", "Workshop hall"],
+            ["16", "8 Feb 2027", "Fluid mechanics", "B2 and B8", "Civil lab 2"],
+            ["17", "9 Feb 2027", "Strength of materials", "B3 and B9", "Drawing hall 1"],
+            ["18", "9 Feb 2027", "Building drawing", "B4 and B10", "Hydraulics lab"],
+            ["19", "10 Feb 2027", "Digital electronics", "B5 and B11", "ECE lab 3"],
+            ["20", "10 Feb 2027", "Signals and systems", "B6 and B12", "Workshop hall"],
+            ["21", "11 Feb 2027", "Heat transfer", "B7 and B8", "Civil lab 2"],
+            ["22", "11 Feb 2027", "Machine drawing", "B1 and B9", "Drawing hall 1"],
+            ["23", "12 Feb 2027", "Organic chemistry", "B2 and B10", "Hydraulics lab"],
+            ["24", "12 Feb 2027", "Data structures", "B3 and B11", "ECE lab 3"],
+            ["25", "13 Feb 2027", "Thermodynamics and energy conversion", "B4 and B12", "Workshop hall"],
+            ["26", "13 Feb 2027", "Control systems", "B5 and B8", "Civil lab 2"],
+            ["27", "14 Feb 2027", "Soil mechanics", "B6 and B9", "Drawing hall 1"],
+            ["28", "14 Feb 2027", "Power electronics", "B7 and B10", "Hydraulics lab"],
+            ["29", "15 Feb 2027", "Surveying", "B1 and B11", "ECE lab 3"],
+            ["30", "15 Feb 2027", "Fluid mechanics", "B2 and B12", "Workshop hall"],
+            ["31", "16 Feb 2027", "Strength of materials", "B3 and B8", "Civil lab 2"],
+            ["32", "16 Feb 2027", "Building drawing", "B4 and B9", "Drawing hall 1"],
+            ["33", "17 Feb 2027", "Digital electronics", "B5 and B10", "Hydraulics lab"],
+            ["34", "17 Feb 2027", "Signals and systems", "B6 and B11", "ECE lab 3"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 30},
+            {"page": 2, "from": 30, "to": 35}
+          ],
+          "headingRepeated": true
+        }
+      ]
+    }
+  ]
+}

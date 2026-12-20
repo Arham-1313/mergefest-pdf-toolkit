@@ -1,0 +1,37 @@
+{
+  "title": "Seating plan for 19 December 2026",
+  "office": "Academic Affairs Office",
+  "ref": "AAO/2026/EXAM/440",
+  "dated": "11 December 2026",
+  "heading": "Seating plan for the examination of 19 December 2026 (afternoon)",
+  "blocks": [
+    {
+      "para": "Students must sit in the room given for their branch and course below."
+    },
+    {
+      "table": {
+        "label": "seating-plan",
+        "widths": [46, 34, 30, 56],
+        "rows": [
+          ["Branch and year", "Course", "Room", "Block"],
+          ["CSE, second year", "CSN-301", "LHC-001", "Lecture hall complex"],
+          ["ECE, second year", "ECN-302", "LHC-202", "New lecture hall complex"],
+          ["EE, second year", "EEN-303", "LHC-201", "Lecture hall complex"],
+          ["ME, second year", "MEN-304", "LHC-102", "New lecture hall complex"],
+          ["CE, second year", "CEN-305", "LHC-101", "Lecture hall complex"],
+          ["CHE, second year", "CHN-306", "LHC-002", "New lecture hall complex"],
+          ["CSE, third year", "CSN-307", "LHC-001", "Lecture hall complex"],
+          ["ECE, third year", "ECN-308", "LHC-202", "New lecture hall complex"],
+          ["EE, third year", "EEN-309", "LHC-201", "Lecture hall complex"],
+          ["ME, third year", "MEN-310", "LHC-102", "New lecture hall complex"],
+          ["CE, third year", "CEN-311", "LHC-101", "Lecture hall complex"],
+          ["CHE, third year", "CHN-312", "LHC-002", "New lecture hall complex"]
+        ]
+      }
+    }
+  ],
+  "signature": {
+    "name": "Assistant Registrar (Academics)",
+    "post": "For Dean, Academic Affairs"
+  }
+}

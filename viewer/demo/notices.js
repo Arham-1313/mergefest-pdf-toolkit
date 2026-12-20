@@ -35,7 +35,13 @@ export async function searchNotices(query, { from = "", to = "" } = {}) {
     const data = await response.json().catch(() => ({}));
     throw new Error(data.error || `Search failed (${response.status})`);
   }
-  return (await response.json()).results;
+  const { results, tableRows = [] } = await response.json();
+  return { pages: results, tableRows };
+}
+
+export async function loadTables(id, signal) {
+  const response = await fetch(`/api/pdf/documents/${id}/tables/`, { signal });
+  return response.ok ? (await response.json()).results : [];
 }
 
 export function noticeHash(notice, page) {

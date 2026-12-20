@@ -7,6 +7,16 @@ pikepdf is only used here, to add the structure tags to the tagged sample.
 
 Everything in these notices is invented. Real notices only go in the test set
 if they were already published to all students (see CONTRIBUTING.md).
+
+It also draws the notices described in backend/tests/tables/notices/*.json,
+which are only for measuring table extraction, into backend/tests/tables/pdfs/,
+and writes backend/tests/tables/labels.json with what every table in every
+notice really contains. A label is written from the same rows that draw its
+table, so the two can't disagree.
+
+The PDFs in backend/tests/tables/word/ were exported from Word by hand, so that
+not every table is drawn by fpdf2. They are never rewritten here; their labels,
+in word/labels.json, are copied into labels.json.
 """
 
 import io
@@ -14,22 +24,69 @@ import json
 import random
 import re
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pikepdf
 from fpdf import FPDF
+from fpdf.fonts import FontFace
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-OUT = Path(__file__).resolve().parent.parent / "samples"
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "samples"
+TABLES = ROOT / "backend" / "tests" / "tables"
+TABLE_NOTICES = TABLES / "notices"
+TABLE_PDFS = TABLES / "pdfs"
+WORD_LABELS = TABLES / "word" / "labels.json"
 CREATED = datetime(2026, 12, 1, tzinfo=timezone.utc)
 FOOTER = "Sample notice for pdf-toolkit. Made up for testing; not a real notice."
+
+
+@dataclass
+class Span:
+    """A table cell that covers more than one row or column."""
+
+    text: str
+    rowspan: int = 1
+    colspan: int = 1
+
+
+def place(rows):
+    """Where each cell of a table drawn from `rows` lands in the full grid.
+
+    Returns {(row, column): text} for every position, and the merged cells as
+    a list of {"row", "col", "rowspan", "colspan"}.
+    """
+    taken, spans = {}, []
+    for r, row in enumerate(rows):
+        c = 0
+        for cell in row:
+            cell = cell if isinstance(cell, Span) else Span(cell)
+            while (r, c) in taken:
+                c += 1
+            if cell.rowspan > 1 or cell.colspan > 1:
+                spans.append({"row": r, "col": c, "rowspan": cell.rowspan, "colspan": cell.colspan})
+            for dr in range(cell.rowspan):
+                for dc in range(cell.colspan):
+                    taken[(r + dr, c + dc)] = " ".join(cell.text.split())
+            c += cell.colspan
+    return taken, spans
+
+
+def expand(rows):
+    """The table as a full grid: a merged cell's text is repeated in every
+    row and column it covers, and line breaks inside a cell become spaces."""
+    taken, _ = place(rows)
+    width = max(c for _, c in taken) + 1
+    return [[taken.get((r, c), "") for c in range(width)] for r in range(len(rows))]
 
 
 class Notice(FPDF):
     def __init__(self, office):
         super().__init__(format="A4")
         self.office = office
+        self.tables = []
         self.set_margins(22, 20, 22)
         self.set_auto_page_break(True, margin=24)
         self.set_creation_date(CREATED)
@@ -77,12 +134,90 @@ class Notice(FPDF):
             self.ln(1)
         self.ln(2)
 
-    def grid(self, rows, widths):
-        self.set_font("Helvetica", "", 10)
-        with super().table(col_widths=widths, text_align="LEFT", line_height=6) as t:
-            for row in rows:
-                t.row(row)
+    def grid(self, rows, widths, label=None, borders="ALL", features=(), heading_rows=1, **kw):
+        """Draw a table that fits on the current page, and label it."""
+        page = self.page_no()
+        self._draw(rows, widths, borders, heading_rows, **kw)
+        self._label(label, rows, heading_rows, borders, features, [(page, 0, len(rows))])
         self.ln(4)
+
+    def continued_grid(
+        self, label, heading, body, widths, split, repeat_heading, features=(), **kw
+    ):
+        """Draw a table whose first `split` body rows end the current page and
+        whose other rows go on the next, with or without the heading again."""
+        page = self.page_no()
+        self._draw(heading + body[:split], widths, "ALL", len(heading), **kw)
+        self.add_page()
+        rest = (heading if repeat_heading else []) + body[split:]
+        self._draw(rest, widths, "ALL", len(heading) if repeat_heading else 0, **kw)
+        h = len(heading)
+        pages = [(page, 0, h + split), (page + 1, h + split, h + len(body))]
+        features = [*features, "continued" if repeat_heading else "continued-no-heading"]
+        self._label(label, heading + body, h, "ALL", features, pages, repeat_heading)
+        self.ln(4)
+
+    def _draw(
+        self,
+        rows,
+        widths,
+        borders,
+        heading_rows,
+        size=10,
+        align="LEFT",
+        line_height=6,
+        heading_style=None,
+    ):
+        self.set_font("Helvetica", "", size)
+        page = self.page_no()
+        options = {}
+        if heading_style is not None:
+            options["headings_style"] = heading_style
+        if heading_rows != 1:
+            options["num_heading_rows"] = heading_rows
+        if heading_rows == 0:
+            options["first_row_as_headings"] = False
+        if borders != "ALL":
+            options["borders_layout"] = borders
+        with super().table(
+            col_widths=widths, text_align=align, line_height=line_height, **options
+        ) as t:
+            for row in rows:
+                cells = t.row()
+                for cell in row:
+                    if isinstance(cell, Span):
+                        cells.cell(cell.text, rowspan=cell.rowspan, colspan=cell.colspan)
+                    else:
+                        cells.cell(cell)
+        if self.page_no() != page:
+            raise RuntimeError(f"A table on page {page} ran onto the next page; make it shorter.")
+
+    def _label(self, label, rows, heading_rows, borders, features, pages, repeated=None):
+        if label is None:
+            return
+        entry = {
+            "id": label,
+            "pages": sorted({p for p, _, _ in pages}),
+            "borders": borders.lower().replace("_", "-"),
+            "features": sorted(set(features)),
+            "headingRows": heading_rows,
+            "rows": expand(rows),
+            "spans": place(rows)[1],
+            # Which rows of `rows` are drawn on which page.
+            "pageRows": [{"page": p, "from": a, "to": b} for p, a, b in pages],
+        }
+        if repeated is not None:
+            entry["headingRepeated"] = repeated
+        self.tables.append(entry)
+
+    def box(self, text):
+        """A bold paragraph with a line all round it, which is not a table."""
+        self.set_font("Helvetica", "B", 11)
+        top = self.get_y()
+        self.set_x(28)
+        self.multi_cell(154, 6, text, new_x="LMARGIN", new_y="NEXT")
+        self.rect(25, top - 3, 160, self.get_y() - top + 6)
+        self.ln(8)
 
     def signature(self, name, post):
         self.ln(6)
@@ -92,10 +227,21 @@ class Notice(FPDF):
         self.cell(0, 5, post, align="R", new_x="LMARGIN", new_y="NEXT")
 
 
-def save(pdf, name, title, date):
+# What every notice really contains, for backend/tests/tables/labels.json.
+LABELS = []
+
+
+def save(pdf, name, title, dated, folder=OUT):
     pdf.set_title(title)
-    pdf.output(OUT / name)
-    return {"file": name, "title": title, "date": date, "pageCount": pdf.pages_count}
+    pdf.output(folder / name)
+    LABELS.append(
+        {
+            "file": (folder / name).relative_to(ROOT).as_posix(),
+            "pageCount": pdf.pages_count,
+            "tables": getattr(pdf, "tables", []),
+        }
+    )
+    return {"file": name, "title": title, "date": dated, "pageCount": pdf.pages_count}
 
 
 def exam_schedule():
@@ -120,7 +266,7 @@ def exam_schedule():
         ("20 Dec 2026", "Slot E2, E3", "Slot F2"),
         ("22 Dec 2026", "Slot G3", "Slot H2, H3"),
     ]
-    pdf.grid(rows + days, (40, 63, 63))
+    pdf.grid(rows + days, (40, 63, 63), label="exam-slots")
     pdf.heading("Instructions for students")
     pdf.numbered(
         [
@@ -177,6 +323,7 @@ def hostel_fee():
             ("Total", "41,500"),
         ],
         (110, 56),
+        label="hostel-fee",
     )
     pdf.para(
         "A late fine of Rs. 100 per day will be charged from 21 December 2026 to "
@@ -356,6 +503,122 @@ def scanned_timings():
         "Winter timings of the swimming pool and gym",
         "2026-12-02",
     )
+
+
+# Notices with tables, for measuring table extraction. Each is drawn from a JSON
+# file in backend/tests/tables/notices/. Between them they cover tables without
+# borders or with only some lines, merged cells, cells of several lines, two
+# tables on a page, tables that continue on the next page with and without
+# their heading repeated, and notices with no table at all.
+#
+# A notice file has the notice's title, office, ref, dated, heading and
+# signature, and a list of blocks, each one of:
+#   {"para": text}, {"numbered": [text, ...]}, {"box": text} (a paragraph in a
+#   box, which is not a table), or {"table": {...}}.
+# A table has a label (its id in labels.json), widths in mm and rows. A cell is
+# text ("\n" breaks the line) or {"text", "rowspan", "colspan"} for a merged
+# cell, which is left out of the rows below or beside it that it covers.
+# Optional: headingRows (default 1), borders (an fpdf2 TableBordersLayout,
+# default ALL), features (tags for the results table), size, align,
+# headingStyle ("shaded"), and breakAfterRow with repeatHeading for a table
+# that ends the page after that many body rows and continues on the next.
+
+SHADED = FontFace(emphasis="BOLD", fill_color=(220, 220, 220))
+
+
+def table_notice(path):
+    spec = json.loads(path.read_text(encoding="utf-8"))
+    pdf = Notice(spec["office"])
+    pdf.add_page()
+    pdf.ref_line(spec["ref"], spec["dated"])
+    pdf.heading(spec["heading"])
+    for block in spec["blocks"]:
+        ((kind, value),) = block.items()
+        if kind == "para":
+            pdf.para(value)
+        elif kind == "numbered":
+            pdf.numbered(value)
+        elif kind == "box":
+            pdf.box(value)
+        elif kind == "table":
+            draw_table(pdf, value)
+        else:
+            raise ValueError(f"{path.name}: unknown block {kind!r}")
+    pdf.signature(spec["signature"]["name"], spec["signature"]["post"])
+    return save(pdf, f"{path.stem}.pdf", spec["title"], None, folder=TABLE_PDFS)
+
+
+def draw_table(pdf, spec):
+    rows = [[c if isinstance(c, str) else Span(**c) for c in row] for row in spec["rows"]]
+    heading_rows = spec.get("headingRows", 1)
+    features = spec.get("features", ())
+    options = {}
+    if "size" in spec:
+        options["size"] = spec["size"]
+    if "align" in spec:
+        options["align"] = tuple(spec["align"])
+    if spec.get("headingStyle") == "shaded":
+        options["heading_style"] = SHADED
+    if "breakAfterRow" in spec:
+        pdf.continued_grid(
+            spec["label"],
+            rows[:heading_rows],
+            rows[heading_rows:],
+            spec["widths"],
+            spec["breakAfterRow"],
+            spec["repeatHeading"],
+            features,
+            **options,
+        )
+    else:
+        pdf.grid(
+            rows,
+            spec["widths"],
+            label=spec["label"],
+            borders=spec.get("borders", "ALL"),
+            features=features,
+            heading_rows=heading_rows,
+            **options,
+        )
+
+
+def write_labels():
+    tables = sum(len(doc["tables"]) for doc in LABELS)
+    labels = {
+        "about": (
+            "What every table in the sample notices really contains, written by "
+            "scripts/make_samples.py. `file` is relative to the repo. `rows` is the whole "
+            "table, heading rows first; a merged cell's text is repeated in every row and "
+            "column it covers, and `spans` says which cells were merged (row and col of "
+            "the top left one, counted from 0). `pageRows` says which rows are drawn on "
+            "which page. A notice with no tables has an empty list."
+        ),
+        "tableCount": tables,
+        "documents": LABELS,
+    }
+    write_json(TABLES / "labels.json", labels)
+    return tables
+
+
+def write_json(path, data):
+    """Indented JSON, with each table row and other short list on one line."""
+    inline = {}
+
+    def mark(value):
+        key = f"@@{len(inline)}@@"
+        inline[key] = json.dumps(value, ensure_ascii=False)
+        return key
+
+    for doc in data["documents"]:
+        for table in doc["tables"]:
+            for key in ("pages", "features"):
+                table[key] = mark(table[key])
+            for key in ("rows", "spans", "pageRows"):
+                table[key] = [mark(item) for item in table[key]]
+    text = json.dumps(data, indent=2, ensure_ascii=False)
+    for key, value in inline.items():
+        text = text.replace(f'"{key}"', value)
+    path.write_text(text + "\n", encoding="utf-8", newline="\n")
 
 
 def two_column_notice():
@@ -545,6 +808,19 @@ def tagged_notice():
         ("19:00", "Cultural programme", "Bhawan lawns"),
         ("20:30", "Dinner", "Bhawan mess"),
     ]
+    # Drawn cell by cell to tag it, so label it here for labels.json.
+    pdf.tables = [
+        {
+            "id": "bhawan-day-programme",
+            "pages": [1],
+            "borders": "all",
+            "features": [],
+            "headingRows": 1,
+            "rows": [list(row) for row in rows],
+            "spans": [],
+            "pageRows": [{"page": 1, "from": 0, "to": len(rows)}],
+        }
+    ]
     with tags.group("Table"):
         for r, row in enumerate(rows):
             with tags.group("TR"):
@@ -714,6 +990,7 @@ def make_compare_pairs():
 
 def main():
     OUT.mkdir(exist_ok=True)
+    TABLE_PDFS.mkdir(parents=True, exist_ok=True)
     notices = [
         exam_schedule(),
         hostel_fee(),
@@ -725,10 +1002,18 @@ def main():
     ]
     for i, notice in enumerate(notices, start=1):
         notice["id"] = i
-    (OUT / "index.json").write_text(json.dumps(notices, indent=2) + "\n")
+    (OUT / "index.json").write_text(json.dumps(notices, indent=2) + "\n", newline="\n")
     for notice in notices:
         print(f"{notice['file']}: {notice['pageCount']} page(s)")
     make_compare_pairs()
+
+    files = sorted(TABLE_NOTICES.glob("*.json"))
+    for path in files:
+        table_notice(path)
+    LABELS.extend(json.loads(WORD_LABELS.read_text(encoding="utf-8"))["documents"])
+    tables = write_labels()
+    print(f"{TABLE_PDFS.relative_to(ROOT).as_posix()}: {len(files)} notices")
+    print(f"{tables} labelled tables in all")
 
 
 if __name__ == "__main__":

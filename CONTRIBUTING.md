@@ -69,6 +69,18 @@ Running `reindex` on a machine without OCR keeps the text OCR found earlier, as 
 
 The PDFs the extraction tests use are made by `backend/tests/pdfs.py`. To try them yourself, `python tests/pdfs.py ../some-folder` writes a PDF with one broken page, a stamped scan, and the pages that show when OCR runs.
 
+#### Table extraction
+
+`.[dev]` also installs the optional `tables` extra, here and in CI, so the table tests always run. After changing `pdf_toolkit/tables.py`, see how many cells come out right:
+
+```sh
+# in backend/, with the venv active
+pytest tests/test_table_accuracy.py -s
+```
+
+The test fails if the numbers drop, if something that isn't a table is read as one, or if a wrong table is marked certain. If they improve, raise the numbers at the top of the file.
+Run `python manage.py reindex` to update documents you already added.
+
 Activate the venv again whenever you open a new terminal in `backend/`.
 Your prompt shows `(.venv)` when it's active.
 To use the Django admin at <http://127.0.0.1:8000/admin/>, run `python manage.py createsuperuser` first.

@@ -1,0 +1,32 @@
+{
+  "title": "Library hours during the examinations",
+  "office": "Mahatma Gandhi Central Library",
+  "ref": "MGCL/2026/GEN/9",
+  "dated": "6 December 2026",
+  "heading": "Library hours during the examinations",
+  "blocks": [
+    {
+      "para": "From 10 December 2026 to 23 December 2026 the library will be open as below."
+    },
+    {
+      "table": {
+        "label": "library-hours",
+        "widths": [52, 52, 62],
+        "borders": "NONE",
+        "features": ["multiline"],
+        "rows": [
+          ["Section", "Monday to Friday", "Saturday, Sunday and holidays"],
+          ["Ground floor reading hall", "Open round the clock", "Open round the clock"],
+          ["Circulation counter", "09:00 - 20:00", "10:00 - 17:00\n(no issue of new books)"],
+          ["Periodicals section", "09:00 - 17:30", "Closed"],
+          ["Digital library", "08:00 - 23:00\n(institute network only)", "10:00 - 20:00"],
+          ["Book bank", "10:00 - 16:00", "Closed"]
+        ]
+      }
+    }
+  ],
+  "signature": {
+    "name": "Librarian",
+    "post": "Mahatma Gandhi Central Library"
+  }
+}

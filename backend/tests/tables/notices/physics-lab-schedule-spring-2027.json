@@ -1,0 +1,32 @@
+{
+  "title": "Physics laboratory schedule",
+  "office": "Department of Physics",
+  "ref": "PH/UG/2027/4",
+  "dated": "28 December 2026",
+  "heading": "Physics laboratory schedule, spring 2026-27",
+  "blocks": [
+    {
+      "para": "First year students will do the physics laboratory in the batches below."
+    },
+    {
+      "table": {
+        "label": "physics-lab",
+        "widths": [24, 20, 66, 32, 24],
+        "features": ["multiline"],
+        "rows": [
+          ["Day", "Batch", "Experiments", "Time", "Room"],
+          ["Monday", "P1, P2", "Optics: Newton's rings,\ndiffraction grating", "14:00 - 17:00", "PL-101"],
+          ["Tuesday", "P3, P4", "Electricity: potentiometer,\nmeter bridge", "14:00 - 17:00", "PL-102"],
+          ["Wednesday", "P5", "Optics: polarimeter", "09:00 - 12:00", "PL-101"],
+          ["Thursday", "P6, P7", "Modern physics: Planck's constant,\nPhotoelectric effect", "14:00 - 17:00", "PL-103"],
+          ["Friday", "P8", "Make-up laboratory\n(by appointment)", "09:00 - 12:00", "PL-102"]
+        ],
+        "size": 9
+      }
+    }
+  ],
+  "signature": {
+    "name": "Laboratory in-charge",
+    "post": "Department of Physics"
+  }
+}

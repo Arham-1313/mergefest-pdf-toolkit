@@ -1,0 +1,35 @@
+{
+  "title": "Institute bus service during the winter break",
+  "office": "Estate Office",
+  "ref": "EO/TRANS/2026/18",
+  "dated": "3 December 2026",
+  "heading": "Institute bus service during the winter break",
+  "blocks": [
+    {
+      "para": "The institute bus will run on the following routes from 24 December 2026 to 4 January 2027."
+    },
+    {
+      "table": {
+        "label": "bus-timings",
+        "widths": [46, 44, 38, 38],
+        "borders": "NONE",
+        "rows": [
+          ["Route", "Starts from", "Leaves at", "Returns at"],
+          ["Railway station", "Main gate", "07:15", "08:30"],
+          ["Railway station", "Main gate", "17:45", "19:00"],
+          ["Bus stand", "Hospital gate", "09:00", "10:15"],
+          ["Haridwar", "Main gate", "10:30", "16:00"],
+          ["Dehradun airport", "Main gate", "05:30", "13:00"],
+          ["Saharanpur campus", "Main gate", "08:00", "18:30"]
+        ]
+      }
+    },
+    {
+      "para": "Seats on the airport route must be booked a day in advance at the estate office."
+    }
+  ],
+  "signature": {
+    "name": "Estate Officer",
+    "post": "IIT Roorkee"
+  }
+}

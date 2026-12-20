@@ -1,0 +1,31 @@
+{
+  "title": "Schedule of the internship season",
+  "office": "Training and Placement Cell",
+  "ref": "TPC/2026/SCH/19",
+  "dated": "17 December 2026",
+  "heading": "Schedule of the internship season, first phase",
+  "blocks": [
+    {
+      "para": "The first phase of the internship season will run as below. Details of each company will be on the placement portal."
+    },
+    {
+      "table": {
+        "label": "internship-phase-1",
+        "widths": [32, 50, 84],
+        "borders": "NONE",
+        "features": ["multiline"],
+        "rows": [
+          ["Date", "Companies", "What happens"],
+          ["6 Jan 2027", "Software and data", "Online assessments, from 18:00"],
+          ["8 Jan 2027", "Core engineering", "Online assessments, from 10:00\nand group discussions in the afternoon"],
+          ["11 Jan 2027", "Finance and consulting", "Case study rounds"],
+          ["13 Jan 2027", "All", "Interviews, 08:00 onwards in the\nlecture hall complex"]
+        ]
+      }
+    }
+  ],
+  "signature": {
+    "name": "Head, Training and Placement",
+    "post": "IIT Roorkee"
+  }
+}

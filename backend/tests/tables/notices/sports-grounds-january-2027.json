@@ -1,0 +1,31 @@
+{
+  "title": "Use of sports grounds in January 2027",
+  "office": "Sports Section",
+  "ref": "SPO/2026/35",
+  "dated": "12 December 2026",
+  "heading": "Use of sports grounds in January 2027",
+  "blocks": [
+    {
+      "para": "The grounds are open to students at the times below."
+    },
+    {
+      "table": {
+        "label": "sports-grounds",
+        "widths": [40, 44, 42, 40],
+        "features": ["rowspan", "colspan"],
+        "rows": [
+          ["Ground", "Monday to Friday", "Saturday", "Sunday"],
+          [{"text": "Athletics track", "rowspan": 2}, "06:00 - 08:00", "06:00 - 09:00", {"text": "Closed", "rowspan": 2}],
+          ["16:00 - 18:30", "16:00 - 18:30"],
+          ["Hockey ground", {"text": "Closed for relaying of turf until 15 January 2027", "colspan": 3}],
+          ["Football ground", "16:00 - 18:30", "07:00 - 10:00", "07:00 - 10:00"],
+          ["Cricket ground", {"text": "Booked for the inter-bhawan tournament", "colspan": 2}, "07:00 - 17:00"]
+        ]
+      }
+    }
+  ],
+  "signature": {
+    "name": "Sports Officer",
+    "post": "IIT Roorkee"
+  }
+}
