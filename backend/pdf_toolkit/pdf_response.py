@@ -1,12 +1,28 @@
 """Conditional GET for PDFs."""
 
 import hashlib
+import re
 
 from django.conf import settings
 from django.http import FileResponse
 from django.utils.cache import get_conditional_response
 from django.utils.http import http_date, quote_etag
 from django.utils.text import slugify
+
+MAX_FILENAME_LENGTH = 100
+
+
+def safe_pdf_filename(title):
+    cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f\x7f]+', " ", title).strip()
+    if not cleaned:
+        return "document.pdf"
+    if cleaned.isascii():
+        stem = slugify(cleaned)
+    else:
+        # Keep Unicode letters and vowel signs and " " to "-".
+        stem = re.sub(r"\s+", "-", cleaned).strip("-.")
+    stem = stem[:MAX_FILENAME_LENGTH].rstrip("-.")
+    return f"{stem or 'document'}.pdf"
 
 
 def _validators(document):
@@ -31,7 +47,7 @@ def pdf_response(request, document):
     response = get_conditional_response(request, etag=etag, last_modified=modified)
     if response is None:
         file = document.file.open("rb")
-        filename = f"{slugify(document.title) or 'document'}.pdf"
+        filename = safe_pdf_filename(document.title)
         response = FileResponse(file, content_type="application/pdf", filename=filename)
 
     scope = "private" if getattr(settings, "PDF_TOOLKIT_LOGIN_REQUIRED", False) else "public"
