@@ -182,3 +182,23 @@ it("shows a placeholder when the PDF can't be opened", async () => {
 
   expect(await screen.findByText("PDF")).toBeInTheDocument();
 });
+
+it("uses a custom label when provided", () => {
+  loadDocument.mockImplementation(() => loadingTask(fakePdf([{ width: 595, height: 842 }])));
+  render(<PdfThumbnail url="/notice.pdf" label="First page of the hostel fee notice" />);
+
+  expect(
+    screen.getByRole("img", { name: "First page of the hostel fee notice" }),
+  ).toBeInTheDocument();
+});
+
+it("hides decorative thumbnails from screen readers", () => {
+  loadDocument.mockImplementation(() => loadingTask(fakePdf([{ width: 595, height: 842 }])));
+  const { container } = render(<PdfThumbnail url="/notice.pdf" decorative />);
+  const thumbnail = container.querySelector(".ptk-thumbnail");
+
+  expect(thumbnail).toHaveAttribute("aria-hidden", "true");
+  expect(thumbnail).not.toHaveAttribute("role");
+  expect(thumbnail).not.toHaveAttribute("aria-label");
+  expect(screen.queryByRole("img")).toBeNull();
+});

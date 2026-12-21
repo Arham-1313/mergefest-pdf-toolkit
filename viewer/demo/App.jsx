@@ -266,6 +266,7 @@ export default function App() {
                       url={notice.fileUrl}
                       thumbnailUrl={notice.thumbnailUrl}
                       width={56}
+                      decorative
                     />
                     <span>
                       <strong>{notice.title}</strong>
