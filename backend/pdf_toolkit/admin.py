@@ -1,13 +1,17 @@
 from django import forms
 from django.contrib import admin, messages
+from django.core.files.base import ContentFile
 from django.db.models import Count, Exists, OuterRef, Q
-from django.urls import reverse
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404
+from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.timesince import timesince
 
 from .extraction import SKIPPED, schedule_extraction, use_celery
-from .models import Document, IndexedFile, Page
+from .models import Document, IndexedFile, Page, PiiFinding, PublishStatus
+from .pii import redact_pdf_bytes, render_page_preview_png
 from .recovery import timeout_seconds
 from .validators import validate_pdf_upload
 from .views import thumbnail_url
@@ -35,7 +39,6 @@ class NoTextFilter(admin.SimpleListFilter):
 
     def queryset(self, request, queryset):
         if self.value() == "no":
-            # Documents that couldn't be read have their own filter.
             pages_with_text = Page.objects.filter(document=OuterRef("pk")).exclude(text="")
             return queryset.filter(index_error="").exclude(Exists(pages_with_text))
         return queryset
@@ -50,8 +53,6 @@ class SomePagesMissingFilter(admin.SimpleListFilter):
 
     def queryset(self, request, queryset):
         if self.value() == "some":
-            # Documents with no text at all are in "No text found", and
-            # documents that couldn't be read in "Failed".
             pages = Page.objects.filter(document=OuterRef("pk"))
             return queryset.filter(
                 Exists(pages.filter(source=Page.Source.MISSING)),
@@ -72,6 +73,50 @@ class PageInline(admin.TabularInline):
         return False
 
 
+class DocumentPiiFindingInline(admin.TabularInline):
+    model = PiiFinding
+    fields = ["page_number", "category", "matched_text", "context", "is_fine", "page_preview"]
+    readonly_fields = ["page_number", "category", "matched_text", "context", "page_preview"]
+    extra = 0
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description="Page preview")
+    def page_preview(self, obj):
+        if not obj or not obj.pk or not obj.document_id:
+            return "-"
+        url = reverse(
+            "admin:pdf_toolkit_document_pii_preview",
+            args=[obj.document_id, obj.page_number],
+        )
+        lt, gt = chr(60), chr(62)
+        tpl = (
+            lt
+            + 'a href="{}" target="_blank" rel="noopener"'
+            + gt
+            + lt
+            + 'img src="{}" alt="Page {} preview" style="max-height:140px;border:1px solid #ccc;" /'
+            + gt  # noqa: E501
+            + lt
+            + "/a"
+            + gt
+        )
+        return format_html(tpl, url, url, obj.page_number)
+
+
+class IndexedFilePiiFindingInline(admin.TabularInline):
+    model = PiiFinding
+    fields = ["page_number", "category", "matched_text", "context", "is_fine"]
+    readonly_fields = ["page_number", "category", "matched_text", "context", "is_fine"]
+    extra = 0
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
 class DocumentAdminForm(forms.ModelForm):
     class Meta:
         model = Document
@@ -79,11 +124,31 @@ class DocumentAdminForm(forms.ModelForm):
 
     def clean_file(self):
         file = self.cleaned_data["file"]
-        # Only check a newly uploaded file, so a document that's already over
-        # the limit can still have its title edited.
         if "file" in self.changed_data:
             validate_pdf_upload(file)
         return file
+
+
+def redact_and_publish_document(document: Document) -> str:
+    active_findings = list(document.pii_findings.filter(is_fine=False))
+    if not active_findings:
+        document.publish_status = PublishStatus.APPROVED
+        document.save(update_fields=["publish_status"])
+        schedule_extraction(document)
+        return PublishStatus.APPROVED
+
+    with document.file.open("rb") as f:
+        original_bytes = f.read()
+
+    redacted_bytes = redact_pdf_bytes(original_bytes, active_findings)
+    orig_name = document.file.name.rsplit("/", 1)[-1] or "document.pdf"
+    document.publish_status = PublishStatus.REDACTED
+    document.file.save(orig_name, ContentFile(redacted_bytes), save=True)
+    schedule_extraction(document)
+    document.pii_findings.filter(is_fine=False).delete()
+    document.publish_status = PublishStatus.REDACTED
+    document.save(update_fields=["publish_status"])
+    return PublishStatus.REDACTED
 
 
 @admin.register(Document)
@@ -92,6 +157,7 @@ class DocumentAdmin(admin.ModelAdmin):
     list_display = [
         "thumbnail_small",
         "title",
+        "publish_status",
         "extraction_status",
         "reading_time",
         "page_count",
@@ -100,6 +166,7 @@ class DocumentAdmin(admin.ModelAdmin):
         "has_text",
     ]
     list_filter = [
+        "publish_status",
         "extraction_status",
         ExtractionFailedFilter,
         NoTextFilter,
@@ -107,6 +174,7 @@ class DocumentAdmin(admin.ModelAdmin):
     ]
     search_fields = ["title"]
     readonly_fields = [
+        "publish_status",
         "thumbnail_large",
         "extraction_status",
         "extraction_version",
@@ -119,7 +187,37 @@ class DocumentAdmin(admin.ModelAdmin):
         "file_sha256",
     ]
     inlines = [PageInline]
-    actions = ["reindex"]
+    actions = ["publish_redacted", "approve_without_redacting", "reindex"]
+
+    def get_inlines(self, request, obj=None):
+        if obj is not None and obj.pii_findings.exists():
+            return [DocumentPiiFindingInline, PageInline]
+        return [PageInline]
+
+    def get_urls(self):
+        lt, gt = chr(60), chr(62)
+        custom = [
+            path(
+                lt + "int:document_id" + gt + "/pii-preview/" + lt + "int:page_number" + gt + "/",
+                self.admin_site.admin_view(self.pii_preview_view),
+                name="pdf_toolkit_document_pii_preview",
+            ),
+        ]
+        return custom + super().get_urls()
+
+    def pii_preview_view(self, request, document_id, page_number):
+        document = get_object_or_404(Document, pk=document_id)
+        try:
+            with document.file.open("rb") as f:
+                pdf_bytes = f.read()
+            png = render_page_preview_png(
+                pdf_bytes,
+                page_number,
+                list(document.pii_findings.filter(page_number=page_number)),
+            )
+        except Exception:
+            raise Http404("Could not render page preview.") from None
+        return HttpResponse(png, content_type="image/png")
 
     @admin.display(description="Reading time", ordering="extraction_started_at")
     def reading_time(self, obj):
@@ -189,14 +287,55 @@ class DocumentAdmin(admin.ModelAdmin):
                     messages.WARNING,
                 )
                 return
+            if obj.publish_status == PublishStatus.NEEDS_REVIEW:
+                count = obj.pii_findings.count()
+                self.message_user(
+                    request,
+                    f"Held from publishing: found {count} possible personal detail(s). Review them below.",  # noqa: E501
+                    messages.WARNING,
+                )
             missing = obj.pages.filter(source=Page.Source.MISSING).count()
             if missing:
                 self.message_user(
                     request,
-                    f"Saved, but {missing} of {obj.page_count} page(s) have no text. "
-                    "The pages below say why.",
+                    f"Saved, but {missing} of {obj.page_count} page(s) have no text.",
                     messages.WARNING,
                 )
+
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        doc = form.instance
+        if (
+            doc.publish_status == PublishStatus.NEEDS_REVIEW
+            and not doc.pii_findings.filter(is_fine=False).exists()
+        ):
+            doc.publish_status = PublishStatus.APPROVED
+            doc.save(update_fields=["publish_status"])
+
+    @admin.action(description="Publish redacted copy")
+    def publish_redacted(self, request, queryset):
+        redacted_count = 0
+        approved_count = 0
+        for doc in queryset:
+            status = redact_and_publish_document(doc)
+            if status == PublishStatus.REDACTED:
+                redacted_count += 1
+            else:
+                approved_count += 1
+        self.message_user(
+            request,
+            f"Published {redacted_count} redacted document(s) and approved {approved_count} document(s).",  # noqa: E501
+        )
+
+    @admin.action(description="Approve without redacting")
+    def approve_without_redacting(self, request, queryset):
+        updated = 0
+        for doc in queryset:
+            doc.pii_findings.update(is_fine=True)
+            doc.publish_status = PublishStatus.APPROVED
+            doc.save(update_fields=["publish_status"])
+            updated += 1
+        self.message_user(request, f"Approved {updated} document(s) without redacting.")
 
     @admin.action(description="Extract the text again")
     def reindex(self, request, queryset):
@@ -221,11 +360,18 @@ class DocumentAdmin(admin.ModelAdmin):
 
 @admin.register(IndexedFile)
 class IndexedFileAdmin(admin.ModelAdmin):
-    """The PDFs of registered app models. They're managed through those apps."""
-
-    list_display = ["__str__", "field_name", "page_count", "date", "indexed_at", "failed"]
-    list_filter = ["content_type"]
+    list_display = [
+        "__str__",
+        "publish_status",
+        "field_name",
+        "page_count",
+        "date",
+        "indexed_at",
+        "failed",
+    ]
+    list_filter = ["publish_status", "content_type"]
     readonly_fields = [
+        "publish_status",
         "content_type",
         "object_id",
         "field_name",
@@ -235,6 +381,16 @@ class IndexedFileAdmin(admin.ModelAdmin):
         "indexed_at",
         "index_error",
     ]
+    inlines = [IndexedFilePiiFindingInline]
+    actions = ["approve_indexed_files"]
+
+    @admin.action(description="Approve without redacting")
+    def approve_indexed_files(self, request, queryset):
+        for indexed in queryset:
+            indexed.pii_findings.update(is_fine=True)
+            indexed.publish_status = PublishStatus.APPROVED
+            indexed.save(update_fields=["publish_status"])
+        self.message_user(request, f"Approved {queryset.count()} indexed file(s).")
 
     @admin.display(boolean=True, description="Extraction failed")
     def failed(self, obj):
