@@ -46,6 +46,8 @@ class Document(models.Model):
         db_index=True,
     )
     extraction_version = models.PositiveIntegerField(default=0)
+    extraction_started_at = models.DateTimeField(null=True, editable=False)
+    extraction_heartbeat_at = models.DateTimeField(null=True, editable=False)
     # SHA-256 of the file the pages were extracted from, so a re-index can
     # tell an unchanged file from a replaced one. Blank if never read.
     file_sha256 = models.CharField("SHA-256 of the indexed file", max_length=64, blank=True)

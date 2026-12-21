@@ -266,6 +266,7 @@ export default function App() {
                       url={notice.fileUrl}
                       thumbnailUrl={notice.thumbnailUrl}
                       width={56}
+                      decorative
                     />
                     <span>
                       <strong>{notice.title}</strong>
@@ -389,6 +390,7 @@ export default function App() {
                   fileName={open.notice.title}
                   initialPage={open.page}
                   onPageChange={(page) => rememberPage(open, page)}
+                  fillable={Boolean(open.notice.fillable)}
                 />
               ) : (
                 <p className="demo-empty">

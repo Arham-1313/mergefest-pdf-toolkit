@@ -5,18 +5,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../demo/App.jsx";
 
-vi.mock("../src/index.js", () => ({
-  PdfCompare: ({ oldTitle }) => <section aria-label="Comparison">{oldTitle}</section>,
-  PdfThumbnail: () => null,
-  PdfViewer: ({ title, initialPage, onPageChange }) => (
-    <section aria-label="Open PDF">
-      <p>{`${title}, initial page ${initialPage}`}</p>
-      <button type="button" onClick={() => onPageChange(2)}>
-        Go to page 2
-      </button>
-    </section>
-  ),
-}));
+vi.mock("../src/index.js", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    PdfCompare: ({ oldTitle }) => <section aria-label="Comparison">{oldTitle}</section>,
+    PdfViewer: ({ title, initialPage, onPageChange }) => (
+      <section aria-label="Open PDF">
+        <p>{`${title}, initial page ${initialPage}`}</p>
+        <button type="button" onClick={() => onPageChange(2)}>
+          Go to page 2
+        </button>
+      </section>
+    ),
+  };
+});
 
 const notices = [
   { id: 1, title: "Exam schedule", uploadedAt: "2026-12-01", pageCount: 3, fileUrl: "/exam.pdf" },
@@ -155,4 +158,11 @@ describe("phone layout", () => {
     expect(layout()).not.toHaveClass("viewing");
     expect(screen.queryByLabelText("Comparison")).toBeNull();
   });
+});
+
+it("names notice buttons by title and date only", async () => {
+  render(<App />);
+  const button = await screen.findByRole("button", { name: /Exam schedule/ });
+
+  expect(button).toHaveAccessibleName("Exam schedule1 Dec 2026 · 3 pages");
 });

@@ -4,7 +4,7 @@ from django.core.exceptions import ValidationError
 from django.core.files import File
 from django.core.management.base import BaseCommand
 
-from pdf_toolkit.extraction import read_title, schedule_extraction
+from pdf_toolkit.extraction import SKIPPED, read_title, schedule_extraction
 from pdf_toolkit.models import Document, Page
 from pdf_toolkit.validators import validate_pdf_upload
 
@@ -72,8 +72,18 @@ class Command(BaseCommand):
                 document = Document(title=title)
                 document.file.save(path.name, File(f), save=True)
 
-            result = schedule_extraction(document)
-            if result is None:
+            try:
+                result = schedule_extraction(document)
+            except KeyboardInterrupt:
+                self.stderr.write(
+                    f"Interrupted after saving document {document.pk}. "
+                    "Run 'python manage.py reindex --stuck' after the extraction timeout "
+                    f"or 'python manage.py reindex {document.pk}' if still waiting."
+                )
+                raise
+            if result is SKIPPED:
+                self.stdout.write(f"{path.name}: added (already handled by another process).")
+            elif result is None:
                 self.stdout.write(f"{path.name}: added (extraction queued).")
             elif not result:
                 self.stderr.write(f"{path.name}: added, but couldn't read it.")

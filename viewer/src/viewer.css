@@ -1,4 +1,5 @@
 @import "./textLayer.css";
+@import "./fieldLayer.css";
 
 .ptk-viewer {
   container-type: inline-size;
@@ -91,9 +92,12 @@
   gap: 4px;
 }
 
-/* The page box: looks like the old "3 / 12" text until you click it. */
+/* The page box: looks like the old "3 / 12" text until you click it. As wide
+   as the page count's digits; the width the size attribute gives comes from
+   the font's average and widest characters, and changes a lot between fonts. */
 .ptk-page-input {
   box-sizing: content-box;
+  width: calc(var(--ptk-page-digits, 2) * 1ch);
   min-width: 1ch;
   padding: 2px 4px;
   border: 1px solid var(--ptk-border);
@@ -197,6 +201,7 @@
   min-width: 56px;
   text-align: center;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* Keep the toolbar responsive to the viewer's width, even when the page is wide. */
@@ -446,12 +451,13 @@
   outline-offset: -2px;
 }
 
-/* "Go to page N" on a page whose text isn't loaded yet. */
+/* "Go to page N" on a page whose text isn't loaded yet. Above a fillable
+   viewer's form layers (2 and 3), which cover the page in Fill in mode. */
 .ptk-goto {
   position: absolute;
   top: 24px;
   left: 50%;
-  z-index: 2;
+  z-index: 4;
   transform: translateX(-50%);
   border-color: var(--ptk-border);
   background: var(--ptk-toolbar-background);
@@ -466,6 +472,388 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* Form fields, when the viewer is fillable. PDF.js sizes the layer from these. */
+.ptk-page .ptk-fields {
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+
+  z-index: 3;
+}
+
+/* Beside a field the form would work out itself, on its right, while it has
+   focus: "type it yourself". Below it, it covered the form's next line. Zoomed
+   out it shrinks with the page, but stays bigger than the form's own text, so
+   it keeps to the space beside the field. It doesn't take clicks, so it never
+   stops a tap on what's under it. */
+.ptk-page .ptk-fields .ptk-field-hint {
+  display: none;
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 6px);
+  z-index: 1;
+  transform: translateY(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 17em;
+  padding: 2px 6px;
+  border: 1px solid var(--ptk-border);
+  border-radius: 4px;
+  background: var(--ptk-toolbar-background);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
+  color: var(--ptk-text);
+  font-size: clamp(9px, calc(12px * var(--total-scale-factor, 1)), 12px);
+  line-height: 1.3;
+  text-wrap: balance;
+  pointer-events: none;
+}
+
+.ptk-page .ptk-fields section:focus-within > .ptk-field-hint {
+  display: block;
+}
+
+/* PDF.js keeps 2px of a text field or dropdown for a border it shows on hover
+   and focus, and that doesn't shrink with the page. On a phone, or zoomed
+   out, that left less room than a line of text, and its bottom was cut off.
+   Show hover and focus with outlines, which take no room.
+
+   These rules and fieldLayer.css write out their selector lists instead of
+   using :is(): the library build targets older browsers, so each rule with
+   :is() is shipped three times (with :-webkit-any() and :-moz-any() too). */
+.ptk-page .ptk-fields .textWidgetAnnotation input,
+.ptk-page .ptk-fields .textWidgetAnnotation textarea,
+.ptk-page .ptk-fields .choiceWidgetAnnotation select {
+  border-width: 0;
+  padding-block: 0;
+}
+
+.ptk-page .ptk-fields .textWidgetAnnotation input:hover,
+.ptk-page .ptk-fields .textWidgetAnnotation textarea:hover,
+.ptk-page .ptk-fields .choiceWidgetAnnotation select:hover {
+  outline: 2px solid var(--input-hover-border-color);
+}
+
+.ptk-page .ptk-fields .textWidgetAnnotation input:focus,
+.ptk-page .ptk-fields .textWidgetAnnotation textarea:focus,
+.ptk-page .ptk-fields .choiceWidgetAnnotation select:focus {
+  outline: 2px solid var(--input-focus-border-color);
+}
+
+/* Text and ticks added in Fill in mode. The layer sits under the fields, so
+   clicks on a field reach it, and takes clicks elsewhere only in the mode. */
+.ptk-fill-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.ptk-fill-layer.ptk-filling {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.ptk-fill-layer:focus-visible {
+  outline: 2px solid var(--ptk-accent);
+  outline-offset: -2px;
+}
+
+.ptk-added {
+  position: absolute;
+  color: #000000;
+  font-family: Helvetica, Arial, sans-serif;
+  line-height: 1.2;
+}
+
+.ptk-filling .ptk-added {
+  pointer-events: auto;
+}
+
+.ptk-added-input,
+.ptk-added-view {
+  display: block;
+  box-sizing: content-box;
+  height: 1.2em;
+  margin: 0;
+  padding: 0 2px;
+  border: 1px solid transparent;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.2em;
+  white-space: pre;
+}
+
+.ptk-added-input {
+  border-style: dashed;
+  border-color: rgb(9 105 218 / 0.6);
+  background: rgb(9 105 218 / 0.06);
+  cursor: text;
+}
+
+.ptk-added-input:focus {
+  outline: 2px solid #0969da;
+  outline-offset: 1px;
+}
+
+.ptk-added-handle,
+.ptk-added-remove {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid #d1d9e0;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #1f2328;
+  font:
+    16px/1 system-ui,
+    sans-serif;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.ptk-added-handle {
+  right: 100%;
+  margin-right: 2px;
+  cursor: grab;
+}
+
+.ptk-added-remove {
+  left: 100%;
+  margin-left: 2px;
+}
+
+.ptk-added-mark {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+/* The tick in Fill in mode, which can be dragged. */
+.ptk-added-mark[type="button"] {
+  outline-offset: 1px;
+  cursor: grab;
+}
+
+/* On: a thicker border in the viewer's accent colour. */
+.ptk-fillbar [aria-pressed="true"],
+.ptk-fill-toggle[aria-pressed="true"] {
+  border-color: var(--ptk-accent);
+  box-shadow: inset 0 0 0 1px var(--ptk-accent);
+}
+
+/* Fill in with its label beside the icon, like Download. Specific enough to
+   win over the fixed widths .ptk-button gets in narrow viewers. */
+.ptk-toolbar .ptk-button.ptk-labelled {
+  flex: 0 0 max-content;
+  gap: 6px;
+  width: max-content;
+  min-width: max-content;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+/* A fillable viewer's toolbar has one more button, Fill in, next to Fit page.
+   On phones its buttons are narrower (32px, still 40px tall), and so are the
+   page box and the toolbar's edges, so Download fits, with room to spare for a wider font
+   than ours, instead of being scrolled out of sight. The title takes what's
+   left and is the first thing to shrink; on the narrowest phones there's no
+   room for it (it would show as one letter), so it's left out. */
+@container ptk-viewer (max-width: 340px) {
+  .ptk-toolbar-fillable .ptk-title {
+    display: none;
+  }
+}
+
+@container ptk-viewer (max-width: 420px) {
+  .ptk-toolbar-fillable .ptk-button {
+    flex-basis: 32px;
+    width: 32px;
+    min-width: 32px;
+  }
+}
+
+@container ptk-viewer (max-width: 380px) {
+  .ptk-toolbar-fillable {
+    padding-inline: 2px;
+  }
+
+  .ptk-toolbar-fillable .ptk-page-number {
+    padding: 0 1px;
+  }
+
+  .ptk-toolbar-fillable .ptk-page-input {
+    padding-inline: 2px;
+  }
+
+  .ptk-toolbar-fillable .ptk-download {
+    margin-left: 0;
+  }
+}
+
+/* Text and Tick stay on one row. The hint sits beside them when there's
+   room, and goes under them when there isn't (on a phone, say). */
+.ptk-fill-tools {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.ptk-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--ptk-toolbar-background);
+  border-bottom: 1px solid var(--ptk-border);
+}
+
+.ptk-notice > span {
+  flex: 1 1 240px;
+}
+
+.ptk-notice-error {
+  color: #d1242f;
+}
+
+.ptk-viewer[data-theme="dark"] .ptk-notice-error {
+  color: #ff7b72;
+}
+
+@media (prefers-color-scheme: dark) {
+  .ptk-viewer[data-theme="auto"] .ptk-notice-error,
+  .ptk-viewer:not([data-theme]) .ptk-notice-error {
+    color: #ff7b72;
+  }
+}
+
+.ptk-notice-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--ptk-border);
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ptk-notice-button .ptk-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.ptk-notice-button:hover {
+  background: var(--ptk-button-hover);
+}
+
+/* Under the pages of a fillable form: where what's filled in is kept, "Don't
+   keep on this computer", and Clear. Wraps onto more lines on a phone. */
+.ptk-form-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 6px 12px;
+  background: var(--ptk-toolbar-background);
+  border-top: 1px solid var(--ptk-border);
+  color: var(--ptk-muted-text);
+  font-size: 13px;
+}
+
+.ptk-form-footer-text {
+  flex: 1 1 240px;
+}
+
+.ptk-form-footer-keep {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  color: var(--ptk-text);
+  cursor: pointer;
+}
+
+.ptk-form-footer-keep input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.ptk-form-footer-ask {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--ptk-text);
+}
+
+.ptk-form-footer .ptk-notice-button {
+  color: var(--ptk-text);
+}
+
+.ptk-form-footer-short {
+  display: none;
+}
+
+/* A narrow viewer (a phone, say) gets the footer in one line, 40px high:
+   short words on screen, the full ones still read by screen readers. While
+   Clear asks, the question and its buttons have the line to themselves. */
+@container ptk-viewer (max-width: 479px) {
+  .ptk-form-footer {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 4px 12px;
+    white-space: nowrap;
+  }
+
+  .ptk-form-footer-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ptk-form-footer-keep,
+  .ptk-form-footer .ptk-notice-button {
+    flex: none;
+  }
+
+  .ptk-form-footer-ask {
+    flex-wrap: nowrap;
+  }
+
+  .ptk-form-footer-long {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .ptk-form-footer-short {
+    display: inline;
+  }
+
+  .ptk-form-footer-asking .ptk-form-footer-text,
+  .ptk-form-footer-asking .ptk-form-footer-keep {
+    display: none;
+  }
 }
 
 .ptk-page-error {

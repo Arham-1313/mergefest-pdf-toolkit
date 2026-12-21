@@ -42,12 +42,13 @@ function nextFrame(callback) {
 }
 
 // Each attempt at loading a URL gets its own key, so nothing from an earlier
-// attempt or an earlier URL is ever handed out for the current one.
-function keyOf(url, attempt) {
-  return `${attempt} ${url}`;
+// attempt or an earlier URL is ever handed out for the current one. A
+// fillable viewer opens the file with other settings, so that's in the key too.
+function keyOf(url, attempt, fillable) {
+  return `${attempt} ${fillable ? "fillable" : "view"} ${url}`;
 }
 
-export default function useDocument(url) {
+export default function useDocument(url, fillable = false) {
   // Bumping this loads the same URL again, for "Try again".
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState({ key: null, ...NOTHING });
@@ -56,7 +57,7 @@ export default function useDocument(url) {
   useEffect(() => {
     if (!url) return undefined;
 
-    const key = keyOf(url, attempt);
+    const key = keyOf(url, attempt, fillable);
     let cancelled = false;
     let latest = null;
     let shown = null;
@@ -79,7 +80,7 @@ export default function useDocument(url) {
 
     let task;
     try {
-      task = loadDocument(url, { onProgress });
+      task = loadDocument(url, fillable ? { onProgress, fillable } : { onProgress });
     } catch (error) {
       if (isMissingWorkerError(error)) {
         console.error(MISSING_WORKER_MESSAGE, error);
@@ -110,13 +111,13 @@ export default function useDocument(url) {
       if (cancelFrame) cancelFrame();
       task.destroy();
     };
-  }, [url, attempt]);
+  }, [url, attempt, fillable]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
   // Until the current attempt has finished, don't hand out an earlier
   // document, error or progress.
-  const key = keyOf(url, attempt);
+  const key = keyOf(url, attempt, fillable);
   const current = url && loaded.key === key ? loaded : NOTHING;
   const loading = Boolean(url) && !current.pdf && !current.error;
   return {

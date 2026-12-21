@@ -34,11 +34,10 @@ def test_existing_documents_and_pages_survive_the_migration():
         assert Page.objects.count() == 3
         assert all(page.indexed_file_id is None for page in Page.objects.all())
         assert [p.number for p in Page.objects.filter(document_id=exam.pk)] == [1, 2]
-
-        # And search finds them as before.
-        [hit] = search_pages("Forenoon")
-        assert hit.document.title == "Exam schedule"
-        assert hit.page == 1
     finally:
-        # Leave the database as the other tests expect it, at the latest migration.
+        # search_pages uses the current models, which need the latest schema.
         migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
+
+    [hit] = search_pages("Forenoon")
+    assert hit.document.title == "Exam schedule"
+    assert hit.page == 1

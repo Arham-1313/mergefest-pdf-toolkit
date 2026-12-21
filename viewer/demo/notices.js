@@ -1,6 +1,6 @@
 // The demo reads notices from the Django app in backend/ when it's running
 // (`npm run dev` forwards /api to it). Without it, it falls back to the
-// made-up notices in samples/, without search.
+// made-up notices and forms in samples/, without search.
 
 export async function loadNotices() {
   try {
@@ -22,6 +22,8 @@ export async function loadNotices() {
     uploadedAt: sample.date,
     pageCount: sample.pageCount,
     fileUrl: `${base}${sample.file}`,
+    // The sample forms are opened fillable; the notices aren't forms.
+    fillable: Boolean(sample.fillable),
   }));
   return { notices, searchable: false };
 }

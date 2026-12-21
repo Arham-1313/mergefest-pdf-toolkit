@@ -1,8 +1,9 @@
 from django.core.management.base import BaseCommand, CommandError
 
 from pdf_toolkit import registry
-from pdf_toolkit.extraction import KEPT_OCR_NOTE, index_object, schedule_extraction
+from pdf_toolkit.extraction import KEPT_OCR_NOTE, SKIPPED, index_object, schedule_extraction
 from pdf_toolkit.models import Document, IndexedFile, Page
+from pdf_toolkit.recovery import stuck_filter
 
 
 class Command(BaseCommand):
@@ -19,9 +20,14 @@ class Command(BaseCommand):
             help="A model registered with pdf_toolkit.registry, e.g. noticeboard.notice. "
             "Also catches up on changes made without signals, like queryset.update().",
         )
+        parser.add_argument(
+            "--stuck", action="store_true", help="Only retry documents with an expired heartbeat."
+        )
 
-    def handle(self, *args, ids, model=None, **options):
+    def handle(self, *args, ids, model=None, stuck=False, **options):
         if model:
+            if stuck:
+                raise CommandError("--stuck only applies to documents, not --model.")
             self.reindex_model(model, ids)
             return
 
@@ -29,9 +35,17 @@ class Command(BaseCommand):
         if ids:
             documents = documents.filter(pk__in=ids)
 
+        if stuck:
+            documents = documents.filter(stuck_filter())
+
         done = failed = queued = kept = 0
         for document in documents.iterator():
-            result = schedule_extraction(document)
+            result = schedule_extraction(document, stuck_only=stuck)
+            if result is SKIPPED:
+                self.stdout.write(f"Skipped active or changed document {document.pk}.")
+                continue
+            if stuck:
+                self.stdout.write(f"Retried stuck document {document.pk} ({document.title}).")
             if result is None:
                 queued += 1
             elif result:
