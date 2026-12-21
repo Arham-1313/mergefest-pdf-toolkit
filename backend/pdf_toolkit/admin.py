@@ -5,8 +5,9 @@ from django.urls import reverse
 from django.utils.html import format_html
 
 from .extraction import schedule_extraction, use_celery
-from .models import Document, IndexedFile, Page
+from .models import Document, DocumentPair, IndexedFile, Page
 from .validators import validate_pdf_upload
+from .versions import family, link_by_admin, separate_by_admin, would_loop
 from .views import thumbnail_url
 
 
@@ -58,6 +59,19 @@ class SomePagesMissingFilter(admin.SimpleListFilter):
         return queryset
 
 
+class ReplacedFilter(admin.SimpleListFilter):
+    title = "Version"
+    parameter_name = "replaced"
+
+    def lookups(self, request, model_admin):
+        return [("no", "Latest"), ("yes", "Replaced by a newer one")]
+
+    def queryset(self, request, queryset):
+        if self.value() in ("yes", "no"):
+            return queryset.filter(replaced_by__isnull=self.value() == "no")
+        return queryset
+
+
 class PageInline(admin.TabularInline):
     model = Page
     fields = ["number", "source", "error", "text"]
@@ -72,7 +86,13 @@ class PageInline(admin.TabularInline):
 class DocumentAdminForm(forms.ModelForm):
     class Meta:
         model = Document
-        fields = ["title", "file"]
+        fields = ["title", "file", "replaced_by", "link_kind"]
+
+    def clean_replaced_by(self):
+        newer = self.cleaned_data["replaced_by"]
+        if newer and self.instance.pk and would_loop(self.instance.pk, newer.pk):
+            raise forms.ValidationError("That is this document, or an older version of it.")
+        return newer
 
     def clean_file(self):
         file = self.cleaned_data["file"]
@@ -94,8 +114,12 @@ class DocumentAdmin(admin.ModelAdmin):
         "pages_missing",
         "uploaded_at",
         "has_text",
+        "replaced_by",
     ]
+    list_select_related = ["replaced_by"]
+    autocomplete_fields = ["replaced_by"]
     list_filter = [
+        ReplacedFilter,
         "extraction_status",
         ExtractionFailedFilter,
         NoTextFilter,
@@ -111,6 +135,7 @@ class DocumentAdmin(admin.ModelAdmin):
         "indexed_at",
         "index_error",
         "file_sha256",
+        "link_source",
     ]
     inlines = [PageInline]
     actions = ["reindex"]
@@ -155,7 +180,19 @@ class DocumentAdmin(admin.ModelAdmin):
         return obj.text_found
 
     def save_model(self, request, obj, form, change):
+        relinked = bool({"replaced_by", "link_kind"} & set(form.changed_data))
+        before = form.initial.get("replaced_by") if change else None
+        if relinked:
+            # Never changed by detection from now on (see versions.py).
+            obj.link_source = Document.LinkSource.ADMIN if obj.replaced_by_id else ""
+            obj.link_kind = obj.replaced_by_id and (obj.link_kind or Document.LinkKind.REVISION)
+            obj.link_kind = obj.link_kind or ""
         super().save_model(request, obj, form, change)
+        if relinked:
+            if obj.replaced_by_id:
+                link_by_admin(obj, obj.replaced_by, obj.link_kind)
+            if before and before != obj.replaced_by_id and before not in family(obj.pk):
+                separate_by_admin(obj.pk, before)
         if "file" in form.changed_data:
             result = schedule_extraction(obj)
             if result is None:
@@ -199,6 +236,53 @@ class DocumentAdmin(admin.ModelAdmin):
             self.message_user(request, f"Failed: {', '.join(failed)}", messages.WARNING)
         else:
             self.message_user(request, f"Extracted text from {queryset.count()} document(s).")
+
+
+@admin.register(DocumentPair)
+class DocumentPairAdmin(admin.ModelAdmin):
+    """Similar documents that weren't linked, for a person to decide."""
+
+    list_display = ["__str__", "older_link", "newer_link", "similarity", "reason", "status"]
+    list_display_links = None
+    list_filter = ["status"]
+    list_select_related = ["first", "second"]
+    search_fields = ["first__title", "second__title"]
+    actions = ["link", "separate"]
+
+    @admin.display(description="Older")
+    def older_link(self, obj):
+        return self._document_link(obj.older)
+
+    @admin.display(description="Newer")
+    def newer_link(self, obj):
+        return self._document_link(obj.newer)
+
+    def _document_link(self, document):
+        url = reverse("admin:pdf_toolkit_document_change", args=[document.pk])
+        return format_html('<a href="{}">{}</a>', url, document)
+
+    @admin.action(
+        description="Same notice: the newer one replaces the older", permissions=["change"]
+    )
+    def link(self, request, queryset):
+        linked = 0
+        for pair in queryset.select_related("first", "second"):
+            try:
+                link_by_admin(pair.older, pair.newer, pair.link_kind)
+                linked += 1
+            except ValueError as error:
+                self.message_user(request, str(error), messages.WARNING)
+        self.message_user(request, f"Linked {linked} pair(s).")
+
+    @admin.action(description="Not the same notice: never link them", permissions=["change"])
+    def separate(self, request, queryset):
+        pairs = list(queryset)
+        for pair in pairs:
+            separate_by_admin(pair.first_id, pair.second_id)
+        self.message_user(request, f"Marked {len(pairs)} pair(s) as different notices.")
+
+    def has_add_permission(self, request):
+        return False
 
 
 @admin.register(IndexedFile)

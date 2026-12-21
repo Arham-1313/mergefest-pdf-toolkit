@@ -24,6 +24,16 @@ class Document(models.Model):
         DONE = "done", "Done"
         FAILED = "failed", "Failed"
 
+    class LinkKind(models.TextChoices):
+        DUPLICATE = "duplicate", "Duplicate"
+        REVISION = "revision", "Revision"
+
+    class LinkSource(models.TextChoices):
+        AUTO = "auto", "Found automatically"
+        # Re-pointed because the document in between was deleted.
+        INHERITED = "inherited", "Kept when a version was deleted"
+        ADMIN = "admin", "Set by an admin"
+
     title = models.CharField(max_length=255)
     file = models.FileField(
         upload_to="pdf_toolkit/%Y/%m/",
@@ -48,7 +58,23 @@ class Document(models.Model):
     extraction_version = models.PositiveIntegerField(default=0)
     # SHA-256 of the file the pages were extracted from, so a re-index can
     # tell an unchanged file from a replaced one. Blank if never read.
-    file_sha256 = models.CharField("SHA-256 of the indexed file", max_length=64, blank=True)
+    file_sha256 = models.CharField(
+        "SHA-256 of the indexed file", max_length=64, blank=True, db_index=True
+    )
+    # For finding other versions of this notice; see versions.py. Both are
+    # blank if there's too little text to compare.
+    text_sha256 = models.CharField(max_length=64, blank=True, editable=False, db_index=True)
+    signature = models.BinaryField(default=bytes, blank=True, editable=False)
+    # The newer version of this notice. Search leaves a document out exactly
+    # when this is set. When that one is deleted, signals.py points this at the
+    # next one before the row goes, so the database has nothing left to do.
+    replaced_by = models.ForeignKey(
+        "self", on_delete=models.DO_NOTHING, null=True, blank=True, related_name="replaces"
+    )
+    link_kind = models.CharField(max_length=16, choices=LinkKind.choices, blank=True)
+    link_source = models.CharField(
+        max_length=16, choices=LinkSource.choices, blank=True, editable=False
+    )
 
     class Meta:
         ordering = ["-uploaded_at", "-id"]
@@ -59,6 +85,65 @@ class Document(models.Model):
     @property
     def has_text(self):
         return self.pages.exclude(text="").exists()
+
+
+class DocumentBand(models.Model):
+    """One band of a document's MinHash signature. Documents with much the
+    same text share at least one, so an indexed lookup finds them."""
+
+    document = models.ForeignKey(
+        Document, on_delete=models.CASCADE, related_name="bands", db_index=False
+    )
+    key = models.BigIntegerField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["document", "key"], name="pdf_toolkit_unique_band"),
+        ]
+        # Lets a lookup read the newest documents of a band straight from the index.
+        indexes = [models.Index(fields=["key", "-document"], name="pdf_toolkit_band_lookup")]
+
+    def __str__(self):
+        return f"{self.document_id}: {self.key}"
+
+
+class DocumentPair(models.Model):
+    """Two documents that aren't linked: a person should look at them, or a
+    person has said they are different notices."""
+
+    class Status(models.TextChoices):
+        POSSIBLE = "possible", "To check"
+        DIFFERENT = "different", "Not the same notice"
+
+    # Always in id order, so each pair is stored once.
+    first = models.ForeignKey(Document, on_delete=models.CASCADE, related_name="+")
+    second = models.ForeignKey(Document, on_delete=models.CASCADE, related_name="+")
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.POSSIBLE)
+    # Which of the two looks newer, for linking them from the admin.
+    newer_is_second = models.BooleanField(default=True, editable=False)
+    link_kind = models.CharField(max_length=16, choices=Document.LinkKind.choices, blank=True)
+    similarity = models.FloatField(null=True, blank=True)
+    reason = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "possible duplicate"
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["first", "second"], name="pdf_toolkit_unique_pair"),
+            check_constraint(Q(first__lt=models.F("second")), name="pdf_toolkit_pair_in_id_order"),
+        ]
+
+    def __str__(self):
+        return f"{self.first} / {self.second}"
+
+    @property
+    def older(self):
+        return self.first if self.newer_is_second else self.second
+
+    @property
+    def newer(self):
+        return self.second if self.newer_is_second else self.first
 
 
 class IndexedFile(models.Model):

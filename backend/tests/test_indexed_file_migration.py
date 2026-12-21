@@ -35,7 +35,8 @@ def test_existing_documents_and_pages_survive_the_migration():
         assert all(page.indexed_file_id is None for page in Page.objects.all())
         assert [p.number for p in Page.objects.filter(document_id=exam.pk)] == [1, 2]
 
-        # And search finds them as before.
+        # And search, which needs the latest migration, finds them as before.
+        migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
         [hit] = search_pages("Forenoon")
         assert hit.document.title == "Exam schedule"
         assert hit.page == 1

@@ -9,9 +9,11 @@ from django.db.models.functions import Coalesce, Replace
 
 from . import registry
 from .models import Document, IndexedFile, Page, TableRow
+from .versions import latest_versions
 
 MIN_QUERY_LENGTH = 2
 SNIPPET_RADIUS = 80
+MAX_REPLACED = 100
 # Dates in a search are days in Roorkee, whatever TIME_ZONE the host app uses.
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -33,7 +35,7 @@ class Hit:
     obj: Model | None = None
 
 
-def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
+def search_pages(query, limit=20, date_from=None, date_to=None, user=None, include_replaced=False):
     """Find pages whose text contains the query, newest first.
 
     Searches Documents and the PDFs of registered models (see registry.py)
@@ -44,22 +46,20 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
     `date_from` and `date_to` keep pages whose sort date falls on those days
     (Indian time), both included. That is the same date the results are sorted
     by, so a registered object is filtered by its own date, not the upload's.
-    `user` is who's searching, for registrations with visible_to.
+    `user` is who's searching, for registrations with visible_to. Documents
+    replaced by a newer version are left out, unless `include_replaced`.
     """
     query = " ".join(query.split())
     if len(query) < MIN_QUERY_LENGTH:
         return []
 
     pages = (
-        Page.objects.all()
-        .annotate(
-            kept=_joined("text", KEEP_HYPHEN),
-            dropped=_joined("text", DROP_HYPHEN),
-            sort_date=Coalesce("document__uploaded_at", "indexed_file__date"),
-        )
-        .filter(Q(kept__icontains=query) | Q(dropped__icontains=query))
+        _matching(Page.objects.all(), query)
+        .annotate(sort_date=Coalesce("document__uploaded_at", "indexed_file__date"))
         .filter(_visible_to(user))
     )
+    if not include_replaced:
+        pages = pages.filter(document__replaced_by=None)
     # Nothing is uploaded before date.min, and it can't be converted to UTC.
     if date_from and date_from > date.min:
         start = datetime.combine(date_from, time.min, tzinfo=IST)
@@ -87,6 +87,29 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
         if obj is not None:
             hits.append(Hit(None, page.number, snippet, source=indexed, obj=obj))
     return hits
+
+
+def _matching(pages, query):
+    return pages.annotate(
+        kept=_joined("text", KEEP_HYPHEN), dropped=_joined("text", DROP_HYPHEN)
+    ).filter(Q(kept__icontains=query) | Q(dropped__icontains=query))
+
+
+def replaced_matches(query, date_from=None, date_to=None):
+    """How many replaced documents contain the query when their latest version
+    doesn't, so that leaving them out of the results isn't silent. Counts at
+    most MAX_REPLACED."""
+    query = " ".join(query.split())
+    if len(query) < MIN_QUERY_LENGTH:
+        return 0
+    pages = _matching(Page.objects.filter(document__replaced_by__isnull=False), query)
+    pages = _uploaded_between(pages, "document", date_from, date_to)
+    ids = pages.order_by().values_list("document_id", flat=True).distinct()[:MAX_REPLACED]
+    latest = latest_versions(ids)
+    shown = _matching(Page.objects.filter(document__in=set(latest.values())), query)
+    shown = _uploaded_between(shown, "document", date_from, date_to)
+    shown = set(shown.values_list("document_id", flat=True))
+    return sum(newest not in shown for newest in latest.values())
 
 
 def _visible_to(user):
@@ -134,10 +157,10 @@ def _uploaded_between(matches, document, date_from, date_to):
     return matches
 
 
-def search_table_rows(query, limit=20, date_from=None, date_to=None):
+def search_table_rows(query, limit=20, date_from=None, date_to=None, include_replaced=False):
     """Find table rows with a cell that contains the query, newest documents
     first, with the same dates as search_pages. Tables we aren't sure about
-    are never searched."""
+    are never searched, nor are replaced documents unless `include_replaced`."""
     query = " ".join(query.split())
     if len(query) < MIN_QUERY_LENGTH:
         return []
@@ -145,6 +168,8 @@ def search_table_rows(query, limit=20, date_from=None, date_to=None):
     # TableRow.text has a line break between cells and the query can't have
     # one, so a match is always inside one cell.
     rows = _uploaded_between(TableRow.objects.all(), "table__document", date_from, date_to)
+    if not include_replaced:
+        rows = rows.filter(table__document__replaced_by=None)
     return list(
         rows.filter(table__certain=True, text__icontains=query)
         .select_related("table__document")

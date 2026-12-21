@@ -64,7 +64,7 @@ def test_page_results_are_the_same_as_before(client, add_sample):
     [hit] = search_pages("Slot D3")
     [result] = client.get(reverse("pdf_toolkit:search"), {"q": "Slot D3"}).json()["results"]
 
-    assert set(result) == {"document", "page", "snippet"}
+    assert set(result) == {"document", "page", "snippet", "olderVersions", "replaced"}
     assert (result["page"], result["snippet"]) == (hit.page, hit.snippet)
 
 
@@ -187,7 +187,8 @@ def test_uncertain_tables_are_not_searched(client, db):
 def test_search_does_not_query_for_every_row(client, db, django_assert_max_num_queries):
     for _ in range(5):
         add_rows([["Slot D3", ""], ["Slot D3", ""]])
-    with django_assert_max_num_queries(2):
+    # The pages, the rows, and the replaced documents that match.
+    with django_assert_max_num_queries(3):
         client.get(reverse("pdf_toolkit:search"), {"q": "Slot D3"})
 
 

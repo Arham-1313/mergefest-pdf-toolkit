@@ -8,15 +8,19 @@ deleted, that is logged and the document stays deleted.
 
 A thumbnail is drawn for one document and never shared, so it goes with it.
 When the file is replaced, make_thumbnail() deletes the old thumbnail.
+
+Before a document goes, its older versions are pointed at the next one, so a
+notice hidden from search always has a latest version that isn't.
 """
 
 import logging
 
 from django.db import transaction
-from django.db.models.signals import post_delete, post_save, pre_save
+from django.db.models.signals import post_delete, post_save, pre_delete, pre_save
 from django.dispatch import receiver
 
 from .models import Document
+from .versions import bridge_deleted
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +42,11 @@ def delete_replaced_file(sender, instance, raw=False, using=None, **kwargs):
     if raw or not old_name or old_name == instance.file.name:
         return  # new document, title-only edit, or the same file saved again
     delete_file_when_unused(instance.file.storage, old_name, using)
+
+
+@receiver(pre_delete, sender=Document)
+def keep_older_versions_linked(sender, instance, using=None, **kwargs):
+    bridge_deleted(instance, using)
 
 
 @receiver(post_delete, sender=Document)

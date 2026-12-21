@@ -14,6 +14,7 @@ from pypdf import PdfReader
 from .models import Document, IndexedFile, Page, Table, TableRow
 from .tables import extract_tables
 from .thumbnails import make_thumbnail
+from .versions import forget, update_versions
 
 logger = logging.getLogger(__name__)
 
@@ -320,6 +321,7 @@ def _record_failure(document, pdf_bytes, error, expected_version=None):
             locked.page_count = 0
             locked.file_sha256 = ""
             fields += ["page_count", "file_sha256"]
+            forget(locked)
         locked.index_error = error
         locked.indexed_at = timezone.now()
         locked.extraction_status = Document.ExtractionStatus.FAILED
@@ -384,6 +386,9 @@ def index_document(document, expected_version=None):
     the text OCR found earlier, as long as the file is the same. Tables
     follow the same rule. When expected_version is given, stale runs abort
     without overwriting newer uploads.
+
+    Last, the document is compared with the others to find older and newer
+    versions of the same notice (see versions.py).
     """
     if expected_version is not None:
         claimed = Document.objects.filter(
@@ -482,6 +487,7 @@ def index_document(document, expected_version=None):
     document.indexed_at = locked.indexed_at
     document.extraction_status = Document.ExtractionStatus.DONE
     generate_thumbnail()
+    update_versions(document)
     return True
 
 

@@ -130,7 +130,12 @@ def test_search(client, fee):
 
 def test_search_without_query(client, db):
     response = client.get(reverse("pdf_toolkit:search"))
-    assert response.json() == {"query": "", "results": [], "tableRows": []}
+    assert response.json() == {
+        "query": "",
+        "results": [],
+        "replacedMatches": 0,
+        "tableRows": [],
+    }
 
 
 def test_method_not_allowed(client, db):

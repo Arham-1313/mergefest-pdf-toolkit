@@ -4,6 +4,7 @@ import { PdfCompare, PdfThumbnail, PdfViewer } from "../src/index.js";
 import { loadNotices, noticeHash, readNoticeHash, searchNotices } from "./notices.js";
 import { highlight } from "./highlight.jsx";
 import { NoticeTables, PageLink, RowCard } from "./Tables.jsx";
+import { VersionBanner, olderVersions } from "./Versions.jsx";
 
 function count(number, thing) {
   return `${number} ${thing}${number === 1 ? "" : "s"}`;
@@ -224,6 +225,20 @@ export default function App() {
               ← All notices
             </button>
             <p className="demo-note">{foundMessage(results, query)}</p>
+            {results.replacedMatches > 0 && (
+              <p className="demo-note">
+                {count(results.replacedMatches, "result")} in{" "}
+                {results.replacedMatches === 1 ? "a notice" : "notices"} that{" "}
+                {results.replacedMatches === 1 ? "has" : "have"} been replaced.{" "}
+                <button
+                  type="button"
+                  className="demo-link"
+                  onClick={() => runSearch({ ...dates, all: true })}
+                >
+                  Show replaced notices
+                </button>
+              </p>
+            )}
             {results.tableRows.map((row, index) => (
               <RowCard key={index} columns={row.columns} cells={row.cells} query={searchedQuery}>
                 <span className="demo-meta">{row.document.title}</span>
@@ -239,7 +254,13 @@ export default function App() {
                     onClick={() => openNotice(result.document, result.page)}
                   >
                     <strong>{result.document.title}</strong>
-                    <span className="demo-meta">Page {result.page}</span>
+                    <span className="demo-meta">
+                      Page {result.page}
+                      {result.olderVersions > 0 && ` · ${olderVersions(result.olderVersions)}`}
+                    </span>
+                    {result.replaced && (
+                      <span className="demo-replaced-tag">Replaced by a newer version</span>
+                    )}
                     <span className="demo-snippet">{highlight(result.snippet, searchedQuery)}</span>
                   </button>
                 </li>
@@ -373,6 +394,13 @@ export default function App() {
           />
         ) : (
           <>
+            {searchable && open && (
+              <VersionBanner
+                key={`versions-${open.notice.id}`}
+                notice={open.notice}
+                onOpen={(notice) => openNotice(notice, 1)}
+              />
+            )}
             {searchable && open && (
               <NoticeTables
                 key={open.notice.id}

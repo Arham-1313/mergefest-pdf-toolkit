@@ -16,8 +16,9 @@ from . import registry
 from .extraction import schedule_extraction
 from .models import Document
 from .pdf_response import pdf_response
-from .search import search_pages, search_table_rows
+from .search import replaced_matches, search_pages, search_table_rows
 from .validators import validate_pdf_upload
+from .versions import latest_versions, older_versions
 
 PAGE_SIZE = 50
 PDF_EXTENSION_VALIDATOR = FileExtensionValidator(["pdf"])
@@ -144,6 +145,7 @@ def _document_create(request):
 
     payload = {
         **document_json(document),
+        **versions_json(document),
         "extractionStatus": document.extraction_status,
     }
     return JsonResponse(payload, status=201)
@@ -156,10 +158,28 @@ def document_list(request):
     return _document_list_get(request)
 
 
+def versions_json(document):
+    """What replaced a document, if anything did, and what it replaces."""
+    latest = latest_versions([document.pk])[document.pk]
+    older = older_versions([document.pk])[document.pk]
+    others = Document.objects.in_bulk([latest, *older])
+    replaced_by = None
+    if latest != document.pk:
+        # The latest version, which isn't always the next one.
+        replaced_by = {**document_json(others[latest]), "kind": document.link_kind}
+    return {
+        "replacedBy": replaced_by,
+        "replaces": [
+            {**document_json(others[pk]), "kind": others[pk].link_kind}
+            for pk in sorted(older, key=lambda pk: (others[pk].uploaded_at, pk), reverse=True)
+        ],
+    }
+
+
 @login_required_if_set
 def _document_detail_get(request, pk):
     document = get_object_or_404(Document, pk=pk)
-    return JsonResponse(document_json(document))
+    return JsonResponse({**document_json(document), **versions_json(document)})
 
 
 def _document_delete(request, pk):
@@ -228,9 +248,15 @@ def object_json(hit):
     }
 
 
-def hit_json(hit):
+def hit_json(hit, older):
     if hit.document is not None:
-        return {"document": document_json(hit.document), "page": hit.page, "snippet": hit.snippet}
+        return {
+            "document": document_json(hit.document),
+            "page": hit.page,
+            "snippet": hit.snippet,
+            "olderVersions": len(older[hit.document.pk]),
+            "replaced": hit.document.replaced_by_id is not None,
+        }
     return {"object": object_json(hit), "page": hit.page, "snippet": hit.snippet}
 
 
@@ -282,12 +308,17 @@ def search(request):
             raise ValueError("'from' must not be later than 'to'.")
     except ValueError as error:
         return JsonResponse({"error": str(error)}, status=400)
-    hits = search_pages(query, date_from=date_from, date_to=date_to, user=request.user)
-    rows = search_table_rows(query, date_from=date_from, date_to=date_to)
+    dates = {"date_from": date_from, "date_to": date_to}
+    everything = request.GET.get("all") == "1"
+    hits = search_pages(query, **dates, user=request.user, include_replaced=everything)
+    rows = search_table_rows(query, **dates, include_replaced=everything)
+    older = older_versions({hit.document.pk for hit in hits if hit.document is not None})
     return JsonResponse(
         {
             "query": query,
-            "results": [hit_json(hit) for hit in hits],
+            "results": [hit_json(hit, older) for hit in hits],
+            # Replaced documents that match when their latest version doesn't.
+            "replacedMatches": 0 if everything else replaced_matches(query, **dates),
             "tableRows": [
                 {
                     "document": document_json(row.table.document),

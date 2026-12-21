@@ -156,3 +156,83 @@ describe("phone layout", () => {
     expect(screen.queryByLabelText("Comparison")).toBeNull();
   });
 });
+
+describe("versions of a notice", () => {
+  const latest = { ...notices[0], id: 7, title: "Revised: Exam schedule" };
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        if (url === "/api/pdf/documents/") return Response.json({ results: notices });
+        if (url === "/api/pdf/documents/1/")
+          return Response.json({ ...notices[0], replacedBy: latest, replaces: [] });
+        if (url === "/api/pdf/documents/7/")
+          return Response.json({
+            ...latest,
+            replacedBy: null,
+            replaces: [{ ...notices[0], kind: "revision" }],
+          });
+        if (url === "/api/pdf/search/?q=exam")
+          return Response.json({
+            results: [{ document: latest, page: 1, snippet: "exam", olderVersions: 1 }],
+          });
+        if (url === "/api/pdf/search/?q=old+date")
+          return Response.json({ results: [], replacedMatches: 1 });
+        if (url === "/api/pdf/search/?q=old+date&all=1")
+          return Response.json({
+            results: [
+              {
+                document: notices[0],
+                page: 1,
+                snippet: "old date",
+                olderVersions: 0,
+                replaced: true,
+              },
+            ],
+          });
+        return new Response(null, { status: 404 });
+      }),
+    );
+  });
+
+  async function searchFor(query) {
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Search inside notices"), query);
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    return user;
+  }
+
+  it("says that an open notice has been replaced, and opens the latest", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "#notice=1&page=1");
+    render(<App />);
+
+    expect(await screen.findByText("This notice has been replaced.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /Open the latest version/ }));
+
+    expect(await screen.findByText("Revised: Exam schedule, initial page 1")).toBeVisible();
+    expect(screen.queryByText("This notice has been replaced.")).toBeNull();
+  });
+
+  it("shows how many older versions a result has, and opens them", async () => {
+    render(<App />);
+    const user = await searchFor("exam");
+
+    await user.click(await screen.findByRole("button", { name: /Page 1 · 1 older version/ }));
+    await user.click(await screen.findByText("1 older version"));
+    await user.click(screen.getByRole("button", { name: "Exam schedule" }));
+
+    expect(await screen.findByText("Exam schedule, initial page 1")).toBeVisible();
+  });
+
+  it("offers replaced notices when only they match", async () => {
+    render(<App />);
+    const user = await searchFor("old date");
+
+    expect(await screen.findByText(/1 result in a notice that has been replaced/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Show replaced notices" }));
+
+    expect(await screen.findByText("Replaced by a newer version")).toBeVisible();
+  });
+});
