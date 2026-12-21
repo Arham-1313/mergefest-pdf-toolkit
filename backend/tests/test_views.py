@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 import pytest
 from django.urls import reverse
@@ -51,6 +52,53 @@ def test_document_file(client, fee):
     assert response["Content-Type"] == "application/pdf"
     assert response["Content-Disposition"] == 'inline; filename="hostel-fee.pdf"'
     assert b"".join(response.streaming_content).startswith(b"%PDF")
+
+
+# Expected Content Disposition header
+@pytest.mark.parametrize(
+    ("title", "expected_disposition"),
+    [
+        (
+            "Fee: Spring 2027 / Revised",
+            'inline; filename="fee-spring-2027-revised.pdf"',
+        ),
+        (
+            "छात्रवृत्ति सूचना 2025",
+            f"inline; filename*=utf-8''{quote('छात्रवृत्ति-सूचना-2025.pdf')}",
+        ),
+        (
+            "परीक्षा Schedule 2027",
+            f"inline; filename*=utf-8''{quote('परीक्षा-Schedule-2027.pdf')}",
+        ),
+        (
+            'परीक्षा: "अंतिम" / सूची?',
+            f"inline; filename*=utf-8''{quote('परीक्षा-अंतिम-सूची.pdf')}",
+        ),
+        (
+            "???///",
+            'inline; filename="document.pdf"',
+        ),
+    ],
+)
+def test_document_file_unicode_and_special_titles(client, fee, title, expected_disposition):
+    Document.objects.filter(pk=fee.pk).update(title=title)
+
+    response = client.get(reverse("pdf_toolkit:document-file", args=[fee.pk]))
+
+    assert response.status_code == 200
+    assert response["Content-Disposition"] == expected_disposition
+
+
+def test_document_file_truncates_very_long_title(client, fee):
+    Document.objects.filter(pk=fee.pk).update(title="सूचना " * 40)
+
+    response = client.get(reverse("pdf_toolkit:document-file", args=[fee.pk]))
+
+    assert response.status_code == 200
+    disposition = response["Content-Disposition"]
+    assert disposition.startswith("inline; filename*=utf-8''")
+    assert disposition.endswith(".pdf")
+    assert len(disposition) < 1000
 
 
 def test_document_file_missing_on_disk(client, fee):

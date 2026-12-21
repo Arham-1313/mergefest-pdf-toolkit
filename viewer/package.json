@@ -36,6 +36,7 @@
     "react-dom": ">=16.8"
   },
   "dependencies": {
+    "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.5.438"
   },
   "devDependencies": {
@@ -49,6 +50,7 @@
     "eslint": "^10.16.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
+    "harfbuzzjs": "1.6.4",
     "jsdom": "^31.0.1",
     "prettier": "^3.10.2",
     "react": "^19.3.1",

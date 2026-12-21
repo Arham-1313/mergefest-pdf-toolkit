@@ -47,5 +47,21 @@
     "date": "2026-12-06",
     "pageCount": 1,
     "id": 7
+  },
+  {
+    "file": "sports-kit-loan-form.pdf",
+    "title": "Sports kit loan form",
+    "date": "2026-12-08",
+    "pageCount": 2,
+    "fillable": true,
+    "id": 8
+  },
+  {
+    "file": "tour-application-flat.pdf",
+    "title": "Application for an educational tour",
+    "date": "2026-12-09",
+    "pageCount": 3,
+    "fillable": true,
+    "id": 9
   }
 ]

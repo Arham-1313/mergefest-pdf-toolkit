@@ -9,7 +9,8 @@ from django.utils import timezone
 BEFORE = [("pdf_toolkit", "0001_initial")]
 PAGE_SOURCE = [("pdf_toolkit", "0002_page_source")]
 THUMBNAIL = [("pdf_toolkit", "0003_document_thumbnail")]
-LATEST = [("pdf_toolkit", "0005_populate_extraction_status")]
+TABLES = [("pdf_toolkit", "0007_tables")]
+LATEST = [("pdf_toolkit", "0008_extraction_times")]
 
 
 def migrate(targets):
@@ -124,5 +125,29 @@ def test_extraction_status_migration_preserves_data_and_rolls_back():
         Document = apps.get_model("pdf_toolkit", "Document")
         Page = apps.get_model("pdf_toolkit", "Page")
         assert_migrated()
+    finally:
+        migrate(LATEST)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_only_existing_readers_get_a_grace_period():
+    try:
+        apps = migrate(TABLES)
+        Document = apps.get_model("pdf_toolkit", "Document")
+        for status in ("waiting", "being_read", "done", "failed"):
+            Document.objects.create(
+                title=status, file="example.pdf", extraction_status=status, extraction_version=5
+            )
+        before = timezone.now()
+        apps = migrate(LATEST)
+        Document = apps.get_model("pdf_toolkit", "Document")
+        for doc in Document.objects.all():
+            assert doc.extraction_status == doc.title
+            assert doc.extraction_version == 5
+            assert doc.extraction_heartbeat_at is None
+            if doc.title == "being_read":
+                assert before <= doc.extraction_started_at <= timezone.now()
+            else:
+                assert doc.extraction_started_at is None
     finally:
         migrate(LATEST)

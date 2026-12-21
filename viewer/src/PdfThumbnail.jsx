@@ -6,7 +6,15 @@ import useInView from "./useInView.js";
 
 // A small picture of one page, e.g. for a list of notices. The PDF is only
 // fetched once the thumbnail scrolls near the screen.
-export default function PdfThumbnail({ url, thumbnailUrl, page = 1, width = 120, className }) {
+export default function PdfThumbnail({
+  url,
+  thumbnailUrl,
+  page = 1,
+  width = 120,
+  className,
+  label,
+  decorative = false,
+}) {
   const ref = useRef(null);
   const inView = useInView(ref);
   const [failedThumbnailUrl, setFailedThumbnailUrl] = useState(null);
@@ -76,8 +84,9 @@ export default function PdfThumbnail({ url, thumbnailUrl, page = 1, width = 120,
       ref={ref}
       className={className ? `ptk-thumbnail ${className}` : "ptk-thumbnail"}
       style={{ width, height }}
-      role="img"
-      aria-label={`Page ${number}`}
+      aria-hidden={decorative || undefined}
+      role={decorative ? undefined : "img"}
+      aria-label={decorative ? undefined : (label ?? `Page ${number}`)}
     >
       {serverThumbnailActive && (
         <img

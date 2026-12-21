@@ -1,12 +1,14 @@
-"""Regenerate the made-up notices in samples/.
+"""Regenerate the made-up notices and forms in samples/.
 
-    pip install fpdf2 pillow pikepdf
+    pip install fpdf2 pillow pikepdf reportlab
     python scripts/make_samples.py
 
-pikepdf is only used here, to add the structure tags to the tagged sample.
+pikepdf is only used here, to add the structure tags to the tagged sample and
+to finish the two forms. reportlab draws the form with fields, which fpdf2
+can't make.
 
-Everything in these notices is invented. Real notices only go in the test set
-if they were already published to all students (see CONTRIBUTING.md).
+Everything in these notices and forms is invented. Real notices only go in the
+test set if they were already published to all students (see CONTRIBUTING.md).
 
 It also draws the notices described in backend/tests/tables/notices/*.json,
 which are only for measuring table extraction, into backend/tests/tables/pdfs/,
@@ -32,6 +34,9 @@ import pikepdf
 from fpdf import FPDF
 from fpdf.fonts import FontFace
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.rl_accel import fp_str
+from reportlab.pdfgen.canvas import Canvas
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "samples"
@@ -41,6 +46,7 @@ TABLE_PDFS = TABLES / "pdfs"
 WORD_LABELS = TABLES / "word" / "labels.json"
 CREATED = datetime(2026, 12, 1, tzinfo=timezone.utc)
 FOOTER = "Sample notice for pdf-toolkit. Made up for testing; not a real notice."
+FORM_FOOTER = "Sample form for pdf-toolkit. Made up for testing; not a real form."
 
 
 @dataclass
@@ -83,9 +89,10 @@ def expand(rows):
 
 
 class Notice(FPDF):
-    def __init__(self, office):
+    def __init__(self, office, footer_text=FOOTER):
         super().__init__(format="A4")
         self.office = office
+        self.footer_text = footer_text
         self.tables = []
         self.set_margins(22, 20, 22)
         self.set_auto_page_break(True, margin=24)
@@ -99,14 +106,17 @@ class Notice(FPDF):
         )
         self.set_font("Helvetica", "", 11)
         self.cell(0, 6, self.office, align="C", new_x="LMARGIN", new_y="NEXT")
-        self.line(22, self.get_y() + 2, 188, self.get_y() + 2)
+        # Rounded, so portrait pages keep the line they always had (A4 is a
+        # little over 210 mm wide).
+        right = round(self.w) - 22
+        self.line(22, self.get_y() + 2, right, self.get_y() + 2)
         self.ln(8)
 
     def footer(self):
         self.set_y(-16)
         self.set_font("Helvetica", "I", 8)
         self.set_text_color(110)
-        self.cell(0, 5, FOOTER, align="L")
+        self.cell(0, 5, self.footer_text, align="L")
         self.cell(0, 5, f"Page {self.page_no()} of {{nb}}", align="R")
         self.set_text_color(0)
 
@@ -231,16 +241,19 @@ class Notice(FPDF):
 LABELS = []
 
 
-def save(pdf, name, title, dated, folder=OUT):
+def save(pdf, name, title, dated, folder=OUT, labelled=True):
+    """Writes the notice. It goes in labels.json unless labelled is False, as
+    for the forms, which are for filling in, not for measuring tables."""
     pdf.set_title(title)
     pdf.output(folder / name)
-    LABELS.append(
-        {
-            "file": (folder / name).relative_to(ROOT).as_posix(),
-            "pageCount": pdf.pages_count,
-            "tables": getattr(pdf, "tables", []),
-        }
-    )
+    if labelled:
+        LABELS.append(
+            {
+                "file": (folder / name).relative_to(ROOT).as_posix(),
+                "pageCount": pdf.pages_count,
+                "tables": getattr(pdf, "tables", []),
+            }
+        )
     return {"file": name, "title": title, "date": dated, "pageCount": pdf.pages_count}
 
 
@@ -861,6 +874,323 @@ def tagged_notice():
     return entry
 
 
+# The radio buttons' export values, and the words printed beside them.
+PROGRAMMES = [("UG", "Undergraduate"), ("PG", "Postgraduate"), ("PHD", "PhD")]
+
+# A4 in points, and the notices' 22 mm margin.
+PAGE_W, PAGE_H = A4
+MARGIN = 62.4
+
+
+def form_page(c, page, pages, heading):
+    """The notices' header and footer, drawn with reportlab."""
+    c.setFont("Helvetica-Bold", 13)
+    c.drawCentredString(PAGE_W / 2, PAGE_H - 70, "Indian Institute of Technology Roorkee")
+    c.setFont("Helvetica", 11)
+    c.drawCentredString(PAGE_W / 2, PAGE_H - 87, "Sports Office")
+    c.line(MARGIN, PAGE_H - 96, PAGE_W - MARGIN, PAGE_H - 96)
+    c.setFont("Helvetica-Bold", 12)
+    c.drawCentredString(PAGE_W / 2, PAGE_H - 130, heading.upper())
+    c.setFont("Helvetica-Oblique", 8)
+    c.setFillGray(0.43)
+    c.drawString(MARGIN, 34, FORM_FOOTER)
+    c.drawRightString(PAGE_W - MARGIN, 34, f"Page {page} of {pages}")
+    c.setFillGray(0)
+    c.setFont("Helvetica", 11)
+
+
+def circle_arcs(size, r, arcs=(0, 1, 2, 3), rotated=False):
+    """reportlab's AcroForm.circleArcStream, without its size / 20 scaling.
+
+    reportlab draws a radio button's circles scaled by size / 20, so they're
+    only right at its default size of 20. A 14pt button's come out at 70%, in
+    the lower-left corner, on top of the full-size circle forceBorder draws on
+    the page: readers that show both draw two circles that don't line up. This
+    draws them full size, around the button's centre.
+    """
+    centre = fp_str(size / 2)
+    k = fp_str(0.55231 * r)
+    r = fp_str(r)
+    # Each quarter circle: where it starts, then its Bézier curve.
+    quarters = [
+        (f"{r} 0", f"{r} {k} {k} {r} 0 {r}"),
+        (f"0 {r}", f"-{k} {r} -{r} {k} -{r} 0"),
+        (f"-{r} 0", f"-{r} -{k} -{k} -{r} 0 -{r}"),
+        (f"0 -{r}", f"{k} -{r} {r} -{k} {r} 0"),
+    ]
+    turn = "0.7071 0.7071 -0.7071 0.7071" if rotated else "1 0 0 1"
+    ops = [f"{turn} {centre} {centre} cm"]
+    for quarter, (start, curve) in enumerate(quarters):
+        if quarter in arcs:
+            if len(ops) == 1:
+                ops.append(f"{start} m")
+            ops.append(f"{curve} c")
+    return "\n".join(ops)
+
+
+def fillable_form():
+    """A form with fields, to fill in with the viewer's fillable prop.
+
+    It has text fields (one of several lines), a check box, radio buttons
+    whose export values (UG, PG, PHD) aren't the words beside them, a
+    dropdown, a name field with a widget on both pages, a total worked out by
+    a calculate script, and an /OpenAction script that fills in the date. The
+    viewer never runs the scripts, and a filled-in copy has none.
+
+    Every field has a tooltip (/TU), which is what a screen reader says for it.
+    """
+    name = "sports-kit-loan-form.pdf"
+    title = "Sports kit loan form"
+    c = Canvas(str(OUT / name), pagesize=A4, invariant=1)
+    c.setTitle(title)
+    c.setCreator("scripts/make_samples.py")
+    form = c.acroForm
+    form.circleArcStream = circle_arcs
+    box = {"borderWidth": 1, "forceBorder": True}
+
+    def text(field, tooltip, y, width=300, height=20, flags=""):
+        form.textfield(
+            name=field,
+            tooltip=tooltip,
+            x=200,
+            y=y,
+            width=width,
+            height=height,
+            fontName="Helvetica",
+            fontSize=11,
+            fieldFlags=flags,
+            maxlen=None,
+            **box,
+        )
+
+    def label(words, y):
+        c.drawString(MARGIN, y + 6, words)
+
+    form_page(c, 1, 2, title)
+    c.drawString(
+        MARGIN, 680, "Fill in this form to borrow kit from the Sports Office for up to 7 days."
+    )
+    c.drawString(MARGIN, 664, "Kit is lent for Rs 10 a day, paid when it is returned.")
+
+    label("Name", 620)
+    text("name", "Name", 620)
+    label("Department", 590)
+    text("department", "Department", 590)
+
+    label("Programme", 560)
+    for i, (value, words) in enumerate(PROGRAMMES):
+        x = 200 + i * 110
+        form.radio(
+            name="programme",
+            tooltip=f"Programme: {words}",
+            value=value,
+            selected=False,
+            x=x,
+            y=562,
+            size=14,
+            fieldFlags="noToggleToOff radio",
+            **box,
+        )
+        c.drawString(x + 20, 566, words)
+
+    label("Kit", 530)
+    form.choice(
+        name="kit",
+        tooltip="Kit",
+        value="Football",
+        options=["Badminton racket", "Cricket bat", "Football", "Table tennis bat"],
+        x=200,
+        y=530,
+        width=180,
+        height=20,
+        fontName="Helvetica",
+        fontSize=11,
+        **box,
+    )
+
+    label("Days (1 to 7)", 500)
+    text("days", "Days, 1 to 7", 500, width=60)
+    label("Total fee (Rs)", 470)
+    text("total", "Total fee in rupees, worked out from the days", 470, width=60, flags="readOnly")
+
+    form.checkbox(
+        name="agree",
+        tooltip="I will return the kit within 7 days, as I received it",
+        checked=False,
+        x=MARGIN,
+        y=432,
+        size=14,
+        fieldFlags="",
+        **box,
+    )
+    c.drawString(MARGIN + 22, 435, "I will return the kit within 7 days, as I received it.")
+
+    label("Address while on leave, if any", 390)
+    text("address", "Address while on leave", 330, height=56, flags="multiline")
+    label("Date", 290)
+    text("date", "Date", 290, width=120)
+    c.showPage()
+
+    form_page(c, 2, 2, "Office copy")
+    c.drawString(MARGIN, 680, "Kept at the counter until the kit is returned.")
+    label("Name", 640)
+    text("name-office", "Name", 640)
+    label("Kit returned on", 610)
+    text("returned", "Kit returned on", 610, width=120)
+    c.showPage()
+    c.save()
+
+    with pikepdf.open(OUT / name, allow_overwriting_input=True) as pdf:
+        acroform = pdf.Root.AcroForm
+        fields = {str(field.T): field for field in acroform.Fields}
+
+        # One name field with a widget on each page, as a form that asks for
+        # the name twice would have. Typing on one page fills in both.
+        widgets = [fields.pop("name"), fields.pop("name-office")]
+        parent = pdf.make_indirect(
+            pikepdf.Dictionary(T=pikepdf.String("name"), FT=pikepdf.Name.Tx, Kids=widgets)
+        )
+        for widget in widgets:
+            for key in ("/T", "/FT", "/V", "/Ff"):
+                if key in widget:
+                    del widget[key]
+            widget.Parent = parent
+        fields["name"] = parent
+        acroform.Fields = pikepdf.Array(fields.values())
+
+        # reportlab puts a radio button's tooltip on the group, but each
+        # button needs its own for a screen reader to tell them apart.
+        programme = fields["programme"]
+        programme.TU = pikepdf.String("Programme")
+        for button, (_, words) in zip(programme.Kids, PROGRAMMES, strict=True):
+            button.TU = pikepdf.String(f"Programme: {words}")
+
+        # The total is worked out from the days by a calculate script.
+        total = fields["total"]
+        total.AA = pikepdf.Dictionary(
+            C=pikepdf.Dictionary(
+                S=pikepdf.Name.JavaScript,
+                JS=pikepdf.String('event.value = Number(this.getField("days").value) * 10;'),
+            )
+        )
+        acroform.CO = pikepdf.Array([total])
+
+        # A script that fills in today's date when the file opens.
+        pdf.Root.OpenAction = pikepdf.Dictionary(
+            S=pikepdf.Name.JavaScript,
+            JS=pikepdf.String(
+                'this.getField("date").value = util.printd("dd/mm/yyyy", new Date());'
+            ),
+        )
+        pdf.save(OUT / name, deterministic_id=True)
+    return {"file": name, "title": title, "date": "2026-12-08", "pageCount": 2, "fillable": True}
+
+
+def dotted_line(pdf, x1, y, x2):
+    with pdf.local_context(dash_pattern={"dash": 0.4, "gap": 1.2}, line_width=0.3):
+        pdf.line(x1, y, x2, y)
+
+
+def write_on(pdf, label, width=0):
+    """A label and a dotted line after it to write on, then the next line."""
+    pdf.set_font("Helvetica", "", 11)
+    pdf.cell(pdf.get_string_width(label) + 2, 9, label)
+    end = pdf.l_margin + width if width else pdf.w - pdf.r_margin
+    dotted_line(pdf, pdf.get_x(), pdf.get_y() + 7, end)
+    pdf.ln(11)
+
+
+def tick_boxes(pdf, label, options):
+    pdf.set_font("Helvetica", "", 11)
+    pdf.cell(pdf.get_string_width(label) + 6, 9, label)
+    for option in options:
+        pdf.rect(pdf.get_x(), pdf.get_y() + 2.5, 4, 4)
+        pdf.set_x(pdf.get_x() + 6)
+        pdf.cell(pdf.get_string_width(option) + 10, 9, option)
+    pdf.ln(11)
+
+
+def flat_form():
+    """A printed form without fields, to fill in with added text and ticks.
+
+    Page 1 has dotted lines to write on and boxes to tick. Page 2 is landscape.
+    Page 3 is a landscape page stored sideways in a portrait page and turned
+    upright with /Rotate 90, as scanners and some printers save them.
+    """
+    name = "tour-application-flat.pdf"
+    title = "Application for an educational tour"
+    pdf = Notice("Office of the Dean of Students' Welfare", footer_text=FORM_FOOTER)
+    pdf.add_page()
+    pdf.ref_line("DOSW/2026/TOUR/3", "9 December 2026")
+    pdf.heading(title)
+    pdf.para(
+        "Students going on an educational tour in the winter vacation fill in this form and "
+        "hand it in at the office by 23 December 2026. Write in capital letters."
+    )
+    write_on(pdf, "Name of the student")
+    write_on(pdf, "Department")
+    write_on(pdf, "Year of study", width=70)
+    write_on(pdf, "Places to be visited")
+    write_on(pdf, "From (date)", width=70)
+    write_on(pdf, "To (date)", width=70)
+    tick_boxes(pdf, "Travel by", ["Train", "Bus", "Other"])
+    tick_boxes(pdf, "Staying in", ["Guest house", "Hostel", "Other"])
+    pdf.ln(4)
+    write_on(pdf, "Signature of the student", width=120)
+
+    pdf.add_page(orientation="L")
+    pdf.heading("Tour plan")
+    widths = (25, 40, 60, 60, 68)
+    pdf.set_font("Helvetica", "B", 10)
+    for width, words in zip(widths, ("Day", "Date", "From", "To", "Staying at"), strict=True):
+        pdf.cell(width, 8, words, border="B")
+    pdf.ln(12)
+    for day in range(1, 7):
+        x = pdf.l_margin
+        pdf.set_font("Helvetica", "", 10)
+        pdf.cell(widths[0], 8, str(day))
+        x += widths[0]
+        for width in widths[1:]:
+            dotted_line(pdf, x + 2, pdf.get_y() + 7, x + width - 4)
+            x += width
+        pdf.ln(12)
+
+    pdf.add_page(orientation="L")
+    pdf.heading("Undertaking")
+    pdf.para(
+        "I will follow the instructions of the faculty member in charge of the tour, and I "
+        "will not leave the group without permission."
+    )
+    write_on(pdf, "Name of the student", width=200)
+    write_on(pdf, "Signature", width=120)
+    write_on(pdf, "Date", width=80)
+    tick_boxes(pdf, "Parent or guardian informed", ["Yes", "No"])
+
+    entry = save(pdf, name, title, "2026-12-09", labelled=False)
+    store_sideways(OUT / name, page=2)
+    return {**entry, "fillable": True}
+
+
+def store_sideways(path, page):
+    """Stores a landscape page as a portrait page turned with /Rotate 90.
+
+    It shows the same, but the page's own coordinates run up the screen, which
+    is what the viewer has to get right when placing text and ticks on it.
+    """
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        sideways = pdf.pages[page]
+        _, _, width, height = (float(n) for n in sideways.mediabox)
+        # Turn the drawing a quarter turn anticlockwise into a portrait page;
+        # /Rotate 90 turns it back clockwise on screen.
+        sideways.contents_add(
+            pdf.make_stream(f"q 0 1 -1 0 {height:g} 0 cm\n".encode()), prepend=True
+        )
+        sideways.contents_add(pdf.make_stream(b"\nQ"))
+        sideways.mediabox = [0, 0, height, width]
+        sideways.Rotate = 90
+        pdf.save(path, deterministic_id=True)
+
+
 def save_to(pdf, directory, name, title):
     pdf.set_title(title)
     pdf.output(directory / name)
@@ -999,6 +1329,8 @@ def main():
         scanned_timings(),
         two_column_notice(),
         tagged_notice(),
+        fillable_form(),
+        flat_form(),
     ]
     for i, notice in enumerate(notices, start=1):
         notice["id"] = i
