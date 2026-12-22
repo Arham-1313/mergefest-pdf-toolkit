@@ -33,5 +33,12 @@
     "oldFile": "compare/no-change-old.pdf",
     "newFile": "compare/no-change-new.pdf",
     "expectedChanges": 0
+  },
+  {
+    "id": "hyphenation-test",
+    "label": "PDF Hyphenation Test",
+    "oldFile": "compare/hyphenation-old.pdf",
+    "newFile": "compare/hyphenation-new.pdf",
+    "expectedChanges": 0
   }
 ]

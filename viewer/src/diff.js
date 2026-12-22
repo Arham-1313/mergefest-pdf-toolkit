@@ -94,7 +94,46 @@ export function extractPageWordTokens(textContent, pageNumber, pageHeight) {
   }
   return tokens;
 }
+function isNextLine(current, next) {
+  if (current.page !== next.page) return true;
 
+  const verticalDifference = Math.abs(current.y - next.y);
+  const lineThreshold = Math.max(current.height, next.height) * 0.5;
+
+  return verticalDifference > lineThreshold;
+}
+const SUSPENDED_HYPHEN_WORDS = new Set(["and", "or"]);
+function isHyphenatedLineBreak(current, next) {
+  return (
+    /[\p{L}\p{N}]-$/u.test(current.text) &&
+    /^[\p{L}\p{N}]/u.test(next.text) &&
+    !SUSPENDED_HYPHEN_WORDS.has(next.text.toLowerCase()) &&
+    isNextLine(current, next)
+  );
+}
+function normalizeHyphenatedTokens(tokens) {
+  const normalized = [];
+
+  for (let i = 0; i < tokens.length; i++) {
+    const current = tokens[i];
+    const next = tokens[i + 1];
+
+    if (next && isHyphenatedLineBreak(current, next)) {
+      const head = current.text.slice(0, -1);
+      normalized.push({
+        ...current,
+        text: head + next.text,
+        keys: [`${head}-${next.text}`, head + next.text],
+        parts: [current, next],
+      });
+      i++;
+    } else {
+      normalized.push(current);
+    }
+  }
+
+  return normalized;
+}
 const INLINE_PAGE_NUM_RE = /\bpage\s+\d+(?:\s+of\s+\d+)?\b/gi;
 
 function normalizeMarginLine(text) {
@@ -214,10 +253,16 @@ export function contentWordOverlap(oldTokens, newTokens) {
 }
 
 const MAX_EDIT_DISTANCE = 1500;
+function sameWord(a, b) {
+  if (!a.keys && !b.keys) return a.text === b.text;
+  const aKeys = a.keys || [a.text];
+  const bKeys = b.keys || [b.text];
+  return aKeys.some((k) => bKeys.includes(k));
+}
 
 // Myers O(ND) diff on string arrays, storing only the active window [-d, +d] at each step
 // and capping edit distance to bound memory on very different large documents.
-function myersDiff(a, b) {
+function myersDiff(a, b, eq = (x, y) => x === y) {
   const n = a.length;
   const m = b.length;
   const max = n + m;
@@ -240,7 +285,7 @@ function myersDiff(a, b) {
         x = v[offset + k - 1] + 1;
       }
       let y = x - k;
-      while (x < n && y < m && a[x] === b[y]) {
+      while (x < n && y < m && eq(a[x], b[y])) {
         x += 1;
         y += 1;
       }
@@ -306,9 +351,8 @@ export function diffTokens(rawOldTokens, rawNewTokens) {
     ...collectRepeatedMarginLines(rawOldTokens),
     ...collectRepeatedMarginLines(rawNewTokens),
   ]);
-  const oldTokens = filterRepeatedHeadersFooters(rawOldTokens, repeated);
-  const newTokens = filterRepeatedHeadersFooters(rawNewTokens, repeated);
-
+  const oldTokens = normalizeHyphenatedTokens(filterRepeatedHeadersFooters(rawOldTokens, repeated));
+  const newTokens = normalizeHyphenatedTokens(filterRepeatedHeadersFooters(rawNewTokens, repeated));
   if (oldTokens.length === 0 || newTokens.length === 0) {
     return {
       status: "scanned",
@@ -334,7 +378,7 @@ export function diffTokens(rawOldTokens, rawNewTokens) {
   while (
     prefix < oldTokens.length &&
     prefix < newTokens.length &&
-    oldTokens[prefix].text === newTokens[prefix].text
+    sameWord(oldTokens[prefix], newTokens[prefix])
   ) {
     prefix += 1;
   }
@@ -343,17 +387,21 @@ export function diffTokens(rawOldTokens, rawNewTokens) {
   while (
     suffix < oldTokens.length - prefix &&
     suffix < newTokens.length - prefix &&
-    oldTokens[oldTokens.length - 1 - suffix].text === newTokens[newTokens.length - 1 - suffix].text
+    sameWord(oldTokens[oldTokens.length - 1 - suffix], newTokens[newTokens.length - 1 - suffix])
   ) {
     suffix += 1;
   }
 
-  const oldMid = oldTokens.slice(prefix, oldTokens.length - suffix).map((t) => t.text);
-  const newMid = newTokens.slice(prefix, newTokens.length - suffix).map((t) => t.text);
-  const midOps = myersDiff(oldMid, newMid);
+  const oldMid = oldTokens.slice(prefix, oldTokens.length - suffix);
+  const newMid = newTokens.slice(prefix, newTokens.length - suffix);
+  const midOps = myersDiff(oldMid, newMid, sameWord);
   if (midOps === null) {
-    const oldBoxes = oldTokens.slice(prefix, oldTokens.length - suffix);
-    const newBoxes = newTokens.slice(prefix, newTokens.length - suffix);
+    const oldBoxes = oldTokens
+      .slice(prefix, oldTokens.length - suffix)
+      .flatMap((t) => t.parts || [t]);
+    const newBoxes = newTokens
+      .slice(prefix, newTokens.length - suffix)
+      .flatMap((t) => t.parts || [t]);
     return {
       status: "ok",
       similarity,
@@ -381,7 +429,10 @@ export function diffTokens(rawOldTokens, rawNewTokens) {
 
   function flushChange() {
     if (pendingOld.length === 0 && pendingNew.length === 0) return;
-    rawChanges.push({ oldBoxes: pendingOld, newBoxes: pendingNew });
+    rawChanges.push({
+      oldBoxes: pendingOld.flatMap((t) => t.parts || [t]),
+      newBoxes: pendingNew.flatMap((t) => t.parts || [t]),
+    });
     pendingOld = [];
     pendingNew = [];
     equalRunOld = [];
