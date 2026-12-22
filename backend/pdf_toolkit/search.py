@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
@@ -8,7 +9,13 @@ from django.db.models import Model, Q, TextField, Value
 from django.db.models.functions import Coalesce, Replace
 
 from . import registry
-from .models import Document, IndexedFile, Page, TableRow
+from .models import Document, IndexedFile, Page, PublishStatus, TableRow
+
+PUBLISHED_STATUSES = (
+    PublishStatus.CLEAN,
+    PublishStatus.APPROVED,
+    PublishStatus.REDACTED,
+)
 
 MIN_QUERY_LENGTH = 2
 SNIPPET_RADIUS = 80
@@ -46,7 +53,7 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
     by, so a registered object is filtered by its own date, not the upload's.
     `user` is who's searching, for registrations with visible_to.
     """
-    query = " ".join(query.split())
+    query = unicodedata.normalize("NFC", " ".join(query.split()))
     if len(query) < MIN_QUERY_LENGTH:
         return []
 
@@ -73,8 +80,8 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
             "-sort_date", "-document_id", "-indexed_file_id", "number"
         )[:limit]
     )
-    objects = _objects_for(pages)
 
+    objects = _objects_for(pages)
     hits = []
     for page in pages:
         snippet = make_snippet(page.text, query)
@@ -90,15 +97,14 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
 
 
 def _visible_to(user):
-    """Pages the user may find: every Document's, and registered models' where allowed.
-
-    visible_to becomes a subquery, so it's applied in the database before the
-    limit, not afterwards to whatever happened to come back.
-    """
-    allowed = Q(document__isnull=False)
+    # Pages the user may find: published Documents, and registered models where allowed.
+    allowed = Q(document__isnull=False, document__publish_status__in=PUBLISHED_STATUSES)
     for registration in registry.registrations():
         content_type = ContentType.objects.get_for_model(registration.model)
-        condition = Q(indexed_file__content_type=content_type)
+        condition = Q(
+            indexed_file__content_type=content_type,
+            indexed_file__publish_status__in=PUBLISHED_STATUSES,
+        )
         if registration.visible_to:
             visible = registration.visible_to(user, registration.model._default_manager.all())
             condition &= Q(indexed_file__object_id__in=visible.values("pk"))
@@ -146,7 +152,12 @@ def search_table_rows(query, limit=20, date_from=None, date_to=None):
     # one, so a match is always inside one cell.
     rows = _uploaded_between(TableRow.objects.all(), "table__document", date_from, date_to)
     return list(
-        rows.filter(table__certain=True, text__icontains=query)
+        rows.exclude(table__document__publish_status=PublishStatus.PENDING)
+        .exclude(table__document__publish_status=PublishStatus.NEEDS_REVIEW)
+        .filter(
+            table__certain=True,
+            text__icontains=query,
+        )
         .select_related("table__document")
         .order_by(
             "-table__document__uploaded_at", "-table__document_id", "table__number", "number"

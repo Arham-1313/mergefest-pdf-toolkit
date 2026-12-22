@@ -61,6 +61,15 @@ Then install Tesseract OCR for your OS:
 - **macOS (Homebrew):** `brew install tesseract`
 - **Windows:** `winget install --id=UB-Mannheim.TesseractOCR -e` (or run the [UB-Mannheim Tesseract installer](https://github.com/UB-Mannheim/tesseract/wiki)), and make sure `C:\Program Files\Tesseract-OCR` is on your `PATH`.
 
+To also OCR Hindi (and bilingual English + Hindi) scans, install the Hindi language data (`hin.traineddata`):
+
+- **Linux (Ubuntu / Debian):** `sudo apt install tesseract-ocr-hin`
+- **Linux (Fedora / RHEL):** `sudo dnf install tesseract-langpack-hin`
+- **macOS (Homebrew):** `brew install tesseract-lang`
+- **Windows:** In the UB-Mannheim installer, expand **Additional language data (download)** and select **Hindi**; or download `hin.traineddata` from [`tesseract-ocr/tessdata_fast`](https://github.com/tesseract-ocr/tessdata_fast) into `C:\Program Files\Tesseract-OCR\tessdata\` (or a folder pointed to by `TESSDATA_PREFIX`).
+
+Check `tesseract --list-langs` (it should list `eng` and `hin`), then set `PDF_TOOLKIT_OCR_LANGUAGES = "eng+hin"` in your Django settings (the default is `"eng"` so servers with only English installed keep working). If a configured language isn't installed, `add_pdfs` and the admin report the missing language instead of silently falling back to English.
+
 Open a new terminal and check `tesseract --version`. If you already added scanned PDFs before setting up OCR, run `python manage.py reindex` to extract their text. Without Tesseract installed, everything still works normally and scanned pages simply stay blank.
 
 OCR runs on a page with no text, on a page pypdf can't read, and on a page with a little text (under 200 characters, such as a "Digitally signed by" stamp or a page number) that pictures cover at least half of, i.e. a scan. A short notice with a logo keeps its text as it is. When OCR runs on a page that had some text, every line of that text is kept and none is stored twice.

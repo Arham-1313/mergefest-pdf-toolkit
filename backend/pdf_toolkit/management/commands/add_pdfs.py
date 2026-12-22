@@ -92,6 +92,8 @@ class Command(BaseCommand):
                 self.stdout.write(
                     self.style.WARNING(f"{path.name}: added, but no text found. Is it a scan?")
                 )
+                for page in document.pages.filter(source=Page.Source.MISSING):
+                    self.stdout.write(self.style.WARNING(f"  page {page.number}: {page.error}"))
             else:
                 self.stdout.write(f"{path.name}: added ({self.describe(document)})")
                 for page in document.pages.filter(source=Page.Source.MISSING):
