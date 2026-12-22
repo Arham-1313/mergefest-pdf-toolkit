@@ -130,15 +130,16 @@ def test_add_pdfs_does_not_call_a_pdf_it_cannot_decrypt_a_scan(db, tmp_path, cap
 
 
 def test_a_pdf_that_cannot_be_unlocked_without_cryptography_says_so(monkeypatch):
-    """AES-256 files fail earlier, when they are unlocked."""
+    """AES-256 files fail earlier: pypdf tries the empty password as it opens them."""
+    pdf_bytes = encrypted("AES-256")
 
-    def no_cryptography(self, password):
+    def no_cryptography(self, *args, **kwargs):
         raise DependencyError(NO_CRYPTOGRAPHY)
 
-    monkeypatch.setattr(PdfReader, "decrypt", no_cryptography)
+    monkeypatch.setattr(PdfReader, "__init__", no_cryptography)
 
     with pytest.raises(CantDecrypt, match="Couldn't decrypt the PDF"):
-        _extract(encrypted("AES-256"))
+        _extract(pdf_bytes)
 
 
 def test_read_title_of_a_locked_pdf():

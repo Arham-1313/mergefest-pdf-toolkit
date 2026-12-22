@@ -92,14 +92,15 @@ def _open(pdf_bytes):
     but no password to open, and are usually encrypted with AES. They are read
     like any other notice. Raises CantDecrypt if a password is needed.
     """
-    reader = PdfReader(io.BytesIO(pdf_bytes))
-    if reader.is_encrypted:
-        try:
-            opened = reader.decrypt("")
-        except DependencyError as exc:
-            raise CantDecrypt(f"Couldn't decrypt the PDF ({exc})") from exc
-        if not opened:
-            raise CantDecrypt(NEEDS_PASSWORD)
+    try:
+        # pypdf tries the empty password itself while opening the file, so an
+        # AES-256 file without the cryptography package fails on this line.
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        opened = not reader.is_encrypted or reader.decrypt("")
+    except DependencyError as exc:
+        raise CantDecrypt(f"Couldn't decrypt the PDF ({exc})") from exc
+    if not opened:
+        raise CantDecrypt(NEEDS_PASSWORD)
     return reader
 
 
