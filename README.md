@@ -104,6 +104,8 @@ curl -i -X DELETE -b cookies.txt \
 
 Scanned notices are read with OCR if Tesseract and the optional `ocr` packages are installed (see CONTRIBUTING.md); otherwise their pages stay without text. Each page is read on its own, and the admin shows for each page whether its text came from the PDF or from OCR, or why it's missing. The "Pages without text" filter lists documents where only some pages have no text.
 
+Notices locked against editing ("restrict editing" in Acrobat, "Protect document" in Word) have an owner password but open without one, and are read like any other notice, whether they are encrypted with RC4 or AES. A PDF that needs a password to open can't be read: it's added, and its error says "The PDF needs a password to open".
+
 ### Background extraction with Celery
 
 Text extraction runs synchronously during the request or management command when `PDF_TOOLKIT_USE_CELERY` is `False` or unset. To offload extraction to Celery:

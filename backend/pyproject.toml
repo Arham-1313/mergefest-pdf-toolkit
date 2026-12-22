@@ -11,6 +11,9 @@ requires-python = ">=3.10"
 dependencies = [
     # Omniport is on Django 4.1, so keep that working.
     "Django>=4.1",
+    # pypdf needs it to read AES-encrypted PDFs, which is what "restrict
+    # editing" in Acrobat and "Protect document" in Word make.
+    "cryptography>=3.1",
     "Pillow>=10",
     "pypdf>=4.0",
     "pypdfium2>=4.30",
