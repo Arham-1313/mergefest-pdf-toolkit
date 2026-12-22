@@ -16,7 +16,7 @@ from . import registry
 from .extraction import schedule_extraction
 from .models import Document, PublishStatus
 from .pdf_response import pdf_response
-from .search import search_pages, search_table_rows
+from .search import TooManyWords, search_pages, search_table_rows
 from .validators import validate_pdf_upload
 
 PUBLISHED_STATUSES = (
@@ -295,7 +295,10 @@ def search(request):
             raise ValueError("'from' must not be later than 'to'.")
     except ValueError as error:
         return JsonResponse({"error": str(error)}, status=400)
-    hits = search_pages(query, date_from=date_from, date_to=date_to, user=request.user)
+    try:
+        hits = search_pages(query, date_from=date_from, date_to=date_to, user=request.user)
+    except TooManyWords as error:
+        return JsonResponse({"error": str(error)}, status=400)
     rows = search_table_rows(query, date_from=date_from, date_to=date_to)
     return JsonResponse(
         {
