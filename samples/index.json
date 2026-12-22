@@ -63,5 +63,12 @@
     "pageCount": 3,
     "fillable": true,
     "id": 9
+  },
+  {
+    "file": "hostel-mess-bilingual-scan.pdf",
+    "title": "Mess rebate and winter schedule (bilingual notice)",
+    "date": "2026-12-08",
+    "pageCount": 1,
+    "id": 10
   }
 ]

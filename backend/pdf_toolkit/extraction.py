@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import logging
+import unicodedata
 from dataclasses import dataclass
 
 from django.conf import settings
@@ -21,6 +22,21 @@ from .thumbnails import make_thumbnail
 logger = logging.getLogger(__name__)
 
 OCR_DPI = 200
+DEFAULT_OCR_LANGUAGES = "eng"
+
+
+def ocr_languages():
+    """Return the configured Tesseract language codes, e.g. ['eng', 'hin'].
+
+    Reads settings.PDF_TOOLKIT_OCR_LANGUAGES (a '+'-separated string like
+    "eng+hin", or a list/tuple of codes). Defaults to "eng" because many
+    servers only have English Tesseract data installed.
+    """
+    raw = getattr(settings, "PDF_TOOLKIT_OCR_LANGUAGES", DEFAULT_OCR_LANGUAGES)
+    parts = raw.split("+") if isinstance(raw, str) else list(raw)
+    langs = [str(part).strip() for part in parts if str(part).strip()]
+    return langs or [DEFAULT_OCR_LANGUAGES]
+
 
 # When OCR runs on a page that already has some text in the PDF.
 #
@@ -77,6 +93,27 @@ def _ocr_pages(pdf_bytes, page_indices, only_if_scanned=()):
         from PIL import Image  # noqa: F401
     except ImportError as exc:
         raise OcrUnavailable("the OCR packages aren't installed") from exc
+    langs = ocr_languages()
+    lang_arg = "+".join(langs)
+    try:
+        installed = set(pytesseract.get_languages(config=""))
+    except pytesseract.TesseractNotFoundError as exc:
+        logger.warning("Tesseract binary not found; skipping OCR.")
+        raise OcrUnavailable("Tesseract isn't installed") from exc
+    except Exception as exc:
+        logger.warning("Could not list installed Tesseract languages: %s", exc)
+        raise OcrUnavailable(f"couldn't check installed OCR languages ({exc})") from exc
+
+    missing_langs = [lang for lang in langs if lang not in installed]
+    if missing_langs:
+        missing_list = ", ".join(missing_langs)
+        installed_list = ", ".join(sorted(installed)) or "none"
+        msg = (
+            f"missing OCR language data for {missing_list} "
+            f"(configured: {lang_arg}; installed: {installed_list})"
+        )
+        logger.warning("%s; skipping OCR.", msg)
+        raise OcrUnavailable(msg)
 
     scale = OCR_DPI / 72
     texts, errors = {}, {}
@@ -98,7 +135,7 @@ def _ocr_pages(pdf_bytes, page_indices, only_if_scanned=()):
                     continue
                 bitmap = page.render(scale=scale)
                 image = bitmap.to_pil()
-                raw_text = pytesseract.image_to_string(image)
+                raw_text = pytesseract.image_to_string(image, lang=lang_arg)
                 texts[index] = clean_text(raw_text or "")
             except pytesseract.TesseractNotFoundError as exc:
                 logger.warning("Tesseract binary not found; skipping OCR.")
@@ -245,6 +282,7 @@ def extract_pages(fileobj):
 
 
 def clean_text(text):
+    text = unicodedata.normalize("NFC", text)
     lines = (" ".join(line.split()) for line in text.splitlines())
     return "\n".join(line for line in lines if line)
 

@@ -129,6 +129,13 @@ class DocumentAdminForm(forms.ModelForm):
         return file
 
 
+def _missing_ocr_note(document):
+    page = document.pages.filter(
+        source=Page.Source.MISSING, error__contains="missing OCR language data"
+    ).first()
+    return page.error if page else ""
+
+
 def redact_and_publish_document(document: Document) -> str:
     active_findings = list(document.pii_findings.filter(is_fine=False))
     if not active_findings:
@@ -294,6 +301,14 @@ class DocumentAdmin(admin.ModelAdmin):
                     f"Held from publishing: found {count} possible personal detail(s). Review them below.",  # noqa: E501
                     messages.WARNING,
                 )
+            ocr_note = _missing_ocr_note(obj)
+            if ocr_note:
+                self.message_user(
+                    request,
+                    f"Saved, but OCR couldn't run: {ocr_note}",
+                    messages.WARNING,
+                )
+                return
             missing = obj.pages.filter(source=Page.Source.MISSING).count()
             if missing:
                 self.message_user(
@@ -341,6 +356,7 @@ class DocumentAdmin(admin.ModelAdmin):
     def reindex(self, request, queryset):
         count = skipped = 0
         failed = []
+        ocr_warnings = []
         for doc in queryset:
             result = schedule_extraction(doc)
             if result is SKIPPED:
@@ -349,6 +365,10 @@ class DocumentAdmin(admin.ModelAdmin):
                 failed.append(doc.title)
             else:
                 count += 1
+                if result is True:
+                    note = _missing_ocr_note(doc)
+                    if note and note not in ocr_warnings:
+                        ocr_warnings.append(note)
         if skipped:
             self.message_user(request, f"Skipped {skipped} active or changed document(s).")
         if failed:
@@ -356,6 +376,8 @@ class DocumentAdmin(admin.ModelAdmin):
         elif count:
             action = "Queued text extraction for" if use_celery() else "Extracted text from"
             self.message_user(request, f"{action} {count} document(s).")
+        for note in ocr_warnings:
+            self.message_user(request, f"OCR couldn't run: {note}", messages.WARNING)
 
 
 @admin.register(IndexedFile)

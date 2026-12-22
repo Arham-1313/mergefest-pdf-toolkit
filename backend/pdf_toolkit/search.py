@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
@@ -52,7 +53,7 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
     by, so a registered object is filtered by its own date, not the upload's.
     `user` is who's searching, for registrations with visible_to.
     """
-    query = " ".join(query.split())
+    query = unicodedata.normalize("NFC", " ".join(query.split()))
     if len(query) < MIN_QUERY_LENGTH:
         return []
 
