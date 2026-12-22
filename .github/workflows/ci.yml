@@ -74,6 +74,69 @@ jobs:
       - name: Run tests
         run: pytest
 
+  backend-postgres:
+        name: Backend on PostgreSQL, Python ${{ matrix.python }}, Django ${{ matrix.django }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        strategy:
+          fail-fast: false
+          matrix:
+            include:
+              # Django 4.1 only supports psycopg2; psycopg 3 needs Django 4.2+.
+              - python: "3.10"
+                django: "4.1"
+                driver: "psycopg2-binary"
+              - python: "3.13"
+                django: latest
+                driver: "psycopg[binary]"
+        services:
+          postgres:
+            image: postgres:17
+            env:
+              POSTGRES_USER: ci
+              POSTGRES_PASSWORD: ci
+              POSTGRES_DB: pdf_toolkit
+            ports:
+              - 5432:5432
+            options: >-
+              --health-cmd "pg_isready -U ci -d pdf_toolkit"
+              --health-interval 5s
+              --health-timeout 5s
+              --health-retries 10
+        env:
+          DB_ENGINE: django.db.backends.postgresql
+          DB_NAME: pdf_toolkit
+          DB_USER: ci
+          DB_PASSWORD: ci
+          DB_HOST: localhost
+          DB_PORT: "5432"
+        defaults:
+          run:
+            working-directory: backend
+        steps:
+          - uses: actions/checkout@v7
+
+          - uses: actions/setup-python@v7
+            with:
+              python-version: ${{ matrix.python }}
+              cache: pip
+              cache-dependency-path: backend/pyproject.toml
+
+          - name: Install
+            run: |
+              pip install -e ".[dev]"
+              if [ "${{ matrix.django }}" != "latest" ]; then
+                pip install "Django==${{ matrix.django }}.*"
+              fi
+              pip install "${{ matrix.driver }}"
+
+          - name: Confirm the tests run on PostgreSQL
+            run: |
+              python manage.py shell -c "from django.db import connection; print(connection.vendor); assert connection.vendor == 'postgresql'"
+
+          - name: Run tests
+            run: pytest -rs
+
   viewer:
     name: Viewer
     runs-on: ubuntu-latest
@@ -208,7 +271,7 @@ jobs:
     # The one check branch protection requires, so matrix or job renames never break it.
     name: CI passed
     if: always()
-    needs: [backend, viewer, a11y, compat, secrets, workflows]
+    needs: [backend, backend-postgres, viewer, a11y, compat, secrets, workflows]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

@@ -63,7 +63,9 @@ A document's PDF is deleted from storage when the document is deleted, or when i
 | `GET documents/<id>/file/` | The PDF itself |
 | `GET documents/<id>/tables/` | The tables in a document: `{"results": [{"firstPage", "lastPage", "certain", "columns", "rows": [{"page", "cells"}]}]}`. An uncertain table has `reasons` instead of `columns` and `rows` |
 | `GET documents/<id>/thumbnail/` | The first page as a small JPEG, when available |
-| `GET search/?q=fee` | Pages containing the words, and up to 20 table rows with a cell containing them, newest first: `{"query", "results": [{"document", "page", "snippet"}], "tableRows": [{"document", "page", "columns", "cells"}]}`. Optional `from` and `to` (`YYYY-MM-DD`, Indian time, both included) filter by date: a document's upload date, or the date a registered model gives. Results from registered models have `"object"` instead of `"document"` (see below) |
+| `GET search/?q=fee` | Pages with all the words in any order (a word also matches inside a longer word), exact phrases first, then best matches (newest first on SQLite), and up to 20 table rows with a cell containing the whole query: `{"query", "results": [{"document", "page", "snippet"}], "tableRows": [{"document", "page", "columns", "cells"}]}`. Optional `from` and `to` (`YYYY-MM-DD`, Indian time, both included) filter by date: a document's upload date, or the date a registered model gives. Results from registered models have `"object"` instead of `"document"` (see below) |
+
+A search with more than 10 different words returns `400` with an `error`; a word typed twice counts once.
 
 ### Uploading and deleting through the API
 
@@ -199,6 +201,8 @@ In search results, a registered object looks like this:
   "snippet": "..."
 }
 ```
+
+PostgreSQL search uses its `english` full-text configuration for ASCII words, which applies English stemming (for example, `application` matches `applications`). Other terms, including Hindi text, document codes such as `CW/FEE/2026/77`, and English stop words, use case-insensitive substring matching. Those terms are matched literally rather than linguistically stemmed; the PostgreSQL `pg_trgm` indexes accelerate terms of three or more characters. SQLite checks each query word as a substring and does not apply stemming. In both backends, all query words must match, in any order, and exact phrases rank first.
 
 ## Using the viewer
 
