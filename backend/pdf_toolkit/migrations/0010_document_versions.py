@@ -13,7 +13,7 @@ def check_constraint(condition, name):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('pdf_toolkit', '0008_extraction_times'),
+        ('pdf_toolkit', '0009_pii_review_and_findings'),
     ]
 
     operations = [

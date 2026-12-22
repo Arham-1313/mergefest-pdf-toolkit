@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
@@ -8,8 +9,14 @@ from django.db.models import Model, Q, TextField, Value
 from django.db.models.functions import Coalesce, Replace
 
 from . import registry
-from .models import Document, IndexedFile, Page, TableRow
+from .models import Document, IndexedFile, Page, PublishStatus, TableRow
 from .versions import latest_versions
+
+PUBLISHED_STATUSES = (
+    PublishStatus.CLEAN,
+    PublishStatus.APPROVED,
+    PublishStatus.REDACTED,
+)
 
 MIN_QUERY_LENGTH = 2
 SNIPPET_RADIUS = 80
@@ -49,7 +56,7 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None, inclu
     `user` is who's searching, for registrations with visible_to. Documents
     replaced by a newer version are left out, unless `include_replaced`.
     """
-    query = " ".join(query.split())
+    query = unicodedata.normalize("NFC", " ".join(query.split()))
     if len(query) < MIN_QUERY_LENGTH:
         return []
 
@@ -73,8 +80,8 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None, inclu
             "-sort_date", "-document_id", "-indexed_file_id", "number"
         )[:limit]
     )
-    objects = _objects_for(pages)
 
+    objects = _objects_for(pages)
     hits = []
     for page in pages:
         snippet = make_snippet(page.text, query)
@@ -99,29 +106,31 @@ def replaced_matches(query, date_from=None, date_to=None):
     """How many replaced documents contain the query when their latest version
     doesn't, so that leaving them out of the results isn't silent. Counts at
     most MAX_REPLACED."""
-    query = " ".join(query.split())
+    query = unicodedata.normalize("NFC", " ".join(query.split()))
     if len(query) < MIN_QUERY_LENGTH:
         return 0
-    pages = _matching(Page.objects.filter(document__replaced_by__isnull=False), query)
+    # Only published documents on both sides, as in search_pages: one that's
+    # waiting for a privacy review is neither counted nor counts as shown.
+    published = Page.objects.filter(document__publish_status__in=PUBLISHED_STATUSES)
+    pages = _matching(published.filter(document__replaced_by__isnull=False), query)
     pages = _uploaded_between(pages, "document", date_from, date_to)
     ids = pages.order_by().values_list("document_id", flat=True).distinct()[:MAX_REPLACED]
     latest = latest_versions(ids)
-    shown = _matching(Page.objects.filter(document__in=set(latest.values())), query)
+    shown = _matching(published.filter(document__in=set(latest.values())), query)
     shown = _uploaded_between(shown, "document", date_from, date_to)
     shown = set(shown.values_list("document_id", flat=True))
     return sum(newest not in shown for newest in latest.values())
 
 
 def _visible_to(user):
-    """Pages the user may find: every Document's, and registered models' where allowed.
-
-    visible_to becomes a subquery, so it's applied in the database before the
-    limit, not afterwards to whatever happened to come back.
-    """
-    allowed = Q(document__isnull=False)
+    # Pages the user may find: published Documents, and registered models where allowed.
+    allowed = Q(document__isnull=False, document__publish_status__in=PUBLISHED_STATUSES)
     for registration in registry.registrations():
         content_type = ContentType.objects.get_for_model(registration.model)
-        condition = Q(indexed_file__content_type=content_type)
+        condition = Q(
+            indexed_file__content_type=content_type,
+            indexed_file__publish_status__in=PUBLISHED_STATUSES,
+        )
         if registration.visible_to:
             visible = registration.visible_to(user, registration.model._default_manager.all())
             condition &= Q(indexed_file__object_id__in=visible.values("pk"))
@@ -171,7 +180,12 @@ def search_table_rows(query, limit=20, date_from=None, date_to=None, include_rep
     if not include_replaced:
         rows = rows.filter(table__document__replaced_by=None)
     return list(
-        rows.filter(table__certain=True, text__icontains=query)
+        rows.exclude(table__document__publish_status=PublishStatus.PENDING)
+        .exclude(table__document__publish_status=PublishStatus.NEEDS_REVIEW)
+        .filter(
+            table__certain=True,
+            text__icontains=query,
+        )
         .select_related("table__document")
         .order_by(
             "-table__document__uploaded_at", "-table__document_id", "table__number", "number"

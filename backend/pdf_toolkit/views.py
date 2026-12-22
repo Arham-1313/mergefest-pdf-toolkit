@@ -14,11 +14,24 @@ from django.views.decorators.http import require_GET, require_http_methods
 
 from . import registry
 from .extraction import schedule_extraction
-from .models import Document
+from .models import Document, PublishStatus
 from .pdf_response import pdf_response
 from .search import replaced_matches, search_pages, search_table_rows
 from .validators import validate_pdf_upload
 from .versions import latest_versions, older_versions
+
+PUBLISHED_STATUSES = (
+    PublishStatus.CLEAN,
+    PublishStatus.APPROVED,
+    PublishStatus.REDACTED,
+)
+
+
+def published_documents():
+    return Document.objects.exclude(publish_status=PublishStatus.PENDING).exclude(
+        publish_status=PublishStatus.NEEDS_REVIEW
+    )
+
 
 PAGE_SIZE = 50
 PDF_EXTENSION_VALIDATOR = FileExtensionValidator(["pdf"])
@@ -89,7 +102,7 @@ def document_json(document):
 @login_required_if_set
 def _document_list_get(request):
     page_size = getattr(settings, "PDF_TOOLKIT_PAGE_SIZE", PAGE_SIZE)
-    paginator = Paginator(Document.objects.all(), page_size)
+    paginator = Paginator(published_documents(), page_size)
 
     try:
         page = paginator.page(request.GET.get("page", 1))
@@ -162,11 +175,13 @@ def versions_json(document):
     """What replaced a document, if anything did, and what it replaces."""
     latest = latest_versions([document.pk])[document.pk]
     older = older_versions([document.pk])[document.pk]
-    others = Document.objects.in_bulk([latest, *older])
+    # Versions waiting for a privacy review aren't named, like everywhere else.
+    others = published_documents().in_bulk([latest, *older])
     replaced_by = None
-    if latest != document.pk:
+    if latest != document.pk and latest in others:
         # The latest version, which isn't always the next one.
         replaced_by = {**document_json(others[latest]), "kind": document.link_kind}
+    older = [pk for pk in older if pk in others]
     return {
         "replacedBy": replaced_by,
         "replaces": [
@@ -178,7 +193,7 @@ def versions_json(document):
 
 @login_required_if_set
 def _document_detail_get(request, pk):
-    document = get_object_or_404(Document, pk=pk)
+    document = get_object_or_404(published_documents(), pk=pk)
     return JsonResponse({**document_json(document), **versions_json(document)})
 
 
@@ -201,7 +216,7 @@ def document_detail(request, pk):
 @require_GET
 @login_required_if_set
 def document_file(request, pk):
-    document = get_object_or_404(Document, pk=pk)
+    document = get_object_or_404(published_documents(), pk=pk)
     try:
         return pdf_response(request, document)
     except FileNotFoundError:
@@ -223,7 +238,7 @@ def table_json(table):
 @require_GET
 @login_required_if_set
 def document_tables(request, pk):
-    document = get_object_or_404(Document, pk=pk)
+    document = get_object_or_404(published_documents(), pk=pk)
     tables = document.tables.prefetch_related("rows")
     return JsonResponse({"results": [table_json(table) for table in tables]})
 
@@ -277,7 +292,7 @@ def parse_date(request, name):
 @require_GET
 @login_required_if_set
 def document_thumbnail(request, pk):
-    document = get_object_or_404(Document, pk=pk)
+    document = get_object_or_404(published_documents(), pk=pk)
     if not document.thumbnail:
         raise Http404("This document has no thumbnail.")
     try:
