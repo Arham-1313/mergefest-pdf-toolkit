@@ -25,10 +25,11 @@ from datetime import date, datetime, timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Q
+from django.db.models.expressions import RawSQL
 
-from .models import Document, DocumentBand, DocumentPair, Page
+from .models import Document, DocumentBand, DocumentPair, Page, PublishStatus
 
 logger = logging.getLogger(__name__)
 
@@ -460,7 +461,8 @@ def _candidates(document):
 
 
 def latest_versions(ids):
-    """{id: id of the version that search shows}, following the links."""
+    """{id: id of the last version}, following the links. It may not be
+    published yet: see shown_versions for what search shows."""
     latest = {pk: pk for pk in ids}
     passed = {pk: {pk} for pk in latest}
     moving = set(latest)
@@ -474,6 +476,61 @@ def latest_versions(ids):
             latest[pk] = step[latest[pk]]
             passed[pk].add(latest[pk])
     return latest
+
+
+# A version replaces an older one in search only once people can see it: not
+# while it waits for a privacy review (see pii.py).
+PUBLISHED = (PublishStatus.CLEAN, PublishStatus.APPROVED, PublishStatus.REDACTED)
+
+
+def superseded():
+    """SQL: the ids of documents that search leaves out, because a newer
+    version of them is published. A newer version that isn't published yet
+    hides nothing, but one above it that is published does."""
+    table = connection.ops.quote_name(Document._meta.db_table)
+    marks = ", ".join(["%s"] * len(PUBLISHED))
+    return RawSQL(
+        f"""
+        WITH RECURSIVE superseded(id) AS (
+            SELECT older.id FROM {table} older
+            JOIN {table} newer ON older.replaced_by_id = newer.id
+            WHERE newer.publish_status IN ({marks})
+            UNION
+            SELECT older.id FROM {table} older
+            JOIN superseded ON older.replaced_by_id = superseded.id
+        )
+        SELECT id FROM superseded
+        """,
+        [str(status) for status in PUBLISHED],
+    )
+
+
+def not_superseded(document_id):
+    """A filter that keeps rows whose document search shows. `document_id` is
+    the lookup for it, such as "document_id"; rows without a document are kept."""
+    return Q(**{f"{document_id}__isnull": True}) | ~Q(**{f"{document_id}__in": superseded()})
+
+
+def shown_versions(ids):
+    """{id: id of the version search shows in its place}: the newest published
+    version above it, or itself when there is none."""
+    shown = {pk: pk for pk in ids}
+    tip = dict(shown)
+    passed = {pk: {pk} for pk in shown}
+    moving = set(shown)
+    while moving:
+        rows = Document.objects.filter(
+            pk__in={tip[pk] for pk in moving}, replaced_by__isnull=False
+        ).values_list("pk", "replaced_by", "replaced_by__publish_status")
+        step = {pk: (newer, status) for pk, newer, status in rows}
+        # Stops at the end of a chain, and if links ever went round in a circle.
+        moving = {pk for pk in moving if step.get(tip[pk], (pk,))[0] not in passed[pk]}
+        for pk in moving:
+            tip[pk], status = step[tip[pk]]
+            passed[pk].add(tip[pk])
+            if status in PUBLISHED:
+                shown[pk] = tip[pk]
+    return shown
 
 
 def older_versions(ids):

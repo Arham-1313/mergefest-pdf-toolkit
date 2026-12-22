@@ -11,9 +11,10 @@ from django.urls import reverse
 
 from pdf_toolkit import versions
 from pdf_toolkit.extraction import index_document
-from pdf_toolkit.models import Document, DocumentPair, Page, Table, TableRow
+from pdf_toolkit.models import Document, DocumentPair, Page, PublishStatus, Table, TableRow
 from pdf_toolkit.search import search_pages
 
+from . import pdfs
 from .conftest import SAMPLES
 
 START = datetime(2026, 12, 1, tzinfo=timezone.utc)
@@ -398,6 +399,94 @@ def test_table_rows_of_replaced_notices_are_left_out(chain, client):
     rows = client.get(url, {"q": "Rent"}).json()["tableRows"]
     assert [row["document"]["id"] for row in rows] == [chain[2].pk]
     assert len(client.get(url, {"q": "Rent", "all": "1"}).json()["tableRows"]) == 3
+
+
+def publish(document, status):
+    Document.objects.filter(pk=document.pk).update(publish_status=status)
+
+
+def search_json(client, query="hostel fee", **more):
+    return client.get(reverse("pdf_toolkit:search"), {"q": query, **more}).json()
+
+
+def found(data):
+    return [hit["document"]["id"] for hit in data["results"]]
+
+
+def test_an_approved_notice_stays_in_search_when_it_is_uploaded_again(db, client):
+    """The copy has the same phone number, so it waits for a privacy review."""
+    lines = ["Hostel fee for the spring semester", "Call the caretaker on 9876543210"]
+    pdf = pdfs.build_pdf([pdfs.TextPage(lines)])
+
+    def upload():
+        document = Document(title="Hostel fee")
+        document.file.save("hostel-fee.pdf", ContentFile(pdf), save=True)
+        index_document(document)
+        document.refresh_from_db()
+        return document
+
+    def approve(document):
+        # A document's text is only stored once it's approved, so it's read again.
+        publish(document, PublishStatus.APPROVED)
+        index_document(document)
+
+    first = upload()
+    assert first.publish_status == PublishStatus.NEEDS_REVIEW
+    approve(first)
+    copy = upload()
+    assert copy.publish_status == PublishStatus.NEEDS_REVIEW
+    assert link(first)[0] == copy.pk
+
+    assert found(search_json(client, "caretaker")) == [first.pk]
+    approve(copy)
+    assert found(search_json(client, "caretaker")) == [copy.pk]
+
+
+def test_a_version_waiting_for_review_replaces_nothing_yet(chain, client):
+    a, b, c = chain
+    publish(c, PublishStatus.NEEDS_REVIEW)
+
+    data = search_json(client)
+    [hit] = data["results"]
+    assert (hit["document"]["id"], hit["olderVersions"], hit["replaced"]) == (b.pk, 1, False)
+    # a is still replaced, by b: it matches "before 5 January" and b doesn't.
+    assert search_json(client, "before 5 January")["replacedMatches"] == 1
+    assert search_json(client, "before 8 January")["replacedMatches"] == 0
+
+    def detail(document):
+        return client.get(reverse("pdf_toolkit:document-detail", args=[document.pk])).json()
+
+    assert detail(b)["replacedBy"] is None
+    assert detail(a)["replacedBy"]["id"] == b.pk
+
+    publish(c, PublishStatus.REDACTED)
+    assert found(search_json(client)) == [c.pk]
+    assert detail(b)["replacedBy"]["id"] == c.pk
+
+
+def test_a_published_version_replaces_those_below_one_that_is_waiting(chain, client):
+    a, b, c = chain
+    publish(b, PublishStatus.PENDING)
+
+    [hit] = search_json(client)["results"]
+    assert (hit["document"]["id"], hit["olderVersions"]) == (c.pk, 1)
+    everything = search_json(client, all="1")
+    assert {hit["document"]["id"]: hit["replaced"] for hit in everything["results"]} == {
+        a.pk: True,
+        c.pk: False,
+    }
+
+
+def test_table_rows_stay_while_the_newer_version_waits_for_review(chain, client):
+    a, b, c = chain
+    for document in chain:
+        table = Table.objects.create(
+            document=document, number=1, first_page=1, last_page=1, certain=True, heading=[["Item"]]
+        )
+        TableRow.objects.create(table=table, number=1, page=1, cells=["Rent"], text="Rent")
+    publish(c, PublishStatus.NEEDS_REVIEW)
+    rows = search_json(client, "Rent")["tableRows"]
+    assert [row["document"]["id"] for row in rows] == [b.pk]
 
 
 def test_a_replaced_notice_can_be_opened_and_says_so(chain, client):

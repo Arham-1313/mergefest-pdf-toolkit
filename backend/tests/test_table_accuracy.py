@@ -14,9 +14,9 @@ ROOT = Path(__file__).resolve().parents[2]
 LABELS = ROOT / "backend" / "tests" / "tables" / "labels.json"
 
 # What we get now. Raise these when extraction improves; never lower them.
-HEADING_CELLS_RIGHT = 83
-BODY_CELLS_RIGHT = 999
-TABLES_EXACTLY_RIGHT = 23
+HEADING_CELLS_RIGHT = 85
+BODY_CELLS_RIGHT = 1007
+TABLES_EXACTLY_RIGHT = 24
 
 
 def scored_cells(label):

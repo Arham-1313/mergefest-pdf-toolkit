@@ -16,9 +16,9 @@ from . import registry
 from .extraction import schedule_extraction
 from .models import Document, PublishStatus
 from .pdf_response import pdf_response
-from .search import replaced_matches, search_pages, search_table_rows
+from .search import TooManyWords, replaced_matches, search_pages, search_table_rows
 from .validators import validate_pdf_upload
-from .versions import latest_versions, older_versions
+from .versions import older_versions, shown_versions
 
 PUBLISHED_STATUSES = (
     PublishStatus.CLEAN,
@@ -173,14 +173,14 @@ def document_list(request):
 
 def versions_json(document):
     """What replaced a document, if anything did, and what it replaces."""
-    latest = latest_versions([document.pk])[document.pk]
+    shown = shown_versions([document.pk])[document.pk]
     older = older_versions([document.pk])[document.pk]
     # Versions waiting for a privacy review aren't named, like everywhere else.
-    others = published_documents().in_bulk([latest, *older])
+    others = published_documents().in_bulk([shown, *older])
     replaced_by = None
-    if latest != document.pk and latest in others:
-        # The latest version, which isn't always the next one.
-        replaced_by = {**document_json(others[latest]), "kind": document.link_kind}
+    if shown != document.pk:
+        # The newest published version, which isn't always the next one.
+        replaced_by = {**document_json(others[shown]), "kind": document.link_kind}
     older = [pk for pk in older if pk in others]
     return {
         "replacedBy": replaced_by,
@@ -263,14 +263,25 @@ def object_json(hit):
     }
 
 
-def hit_json(hit, older):
+def published_older_versions(ids):
+    """{id: ids of the published documents it replaces}, as documents/<id>/ lists them."""
+    older = older_versions(ids)
+    found = {pk for versions in older.values() for pk in versions}
+    published = set(published_documents().filter(pk__in=found).values_list("pk", flat=True))
+    return {
+        pk: [other for other in versions if other in published] for pk, versions in older.items()
+    }
+
+
+def hit_json(hit, older, shown):
     if hit.document is not None:
+        pk = hit.document.pk
         return {
             "document": document_json(hit.document),
             "page": hit.page,
             "snippet": hit.snippet,
-            "olderVersions": len(older[hit.document.pk]),
-            "replaced": hit.document.replaced_by_id is not None,
+            "olderVersions": len(older[pk]),
+            "replaced": shown.get(pk, pk) != pk,
         }
     return {"object": object_json(hit), "page": hit.page, "snippet": hit.snippet}
 
@@ -325,13 +336,19 @@ def search(request):
         return JsonResponse({"error": str(error)}, status=400)
     dates = {"date_from": date_from, "date_to": date_to}
     everything = request.GET.get("all") == "1"
-    hits = search_pages(query, **dates, user=request.user, include_replaced=everything)
+    try:
+        hits = search_pages(query, **dates, user=request.user, include_replaced=everything)
+    except TooManyWords as error:
+        return JsonResponse({"error": str(error)}, status=400)
     rows = search_table_rows(query, **dates, include_replaced=everything)
-    older = older_versions({hit.document.pk for hit in hits if hit.document is not None})
+    documents = [hit.document for hit in hits if hit.document is not None]
+    older = published_older_versions({document.pk for document in documents})
+    # Only a document with a newer version can have been replaced.
+    shown = shown_versions({document.pk for document in documents if document.replaced_by_id})
     return JsonResponse(
         {
             "query": query,
-            "results": [hit_json(hit, older) for hit in hits],
+            "results": [hit_json(hit, older, shown) for hit in hits],
             # Replaced documents that match when their latest version doesn't.
             "replacedMatches": 0 if everything else replaced_matches(query, **dates),
             "tableRows": [

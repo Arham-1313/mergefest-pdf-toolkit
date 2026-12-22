@@ -12,6 +12,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.db import models, transaction
 from django.utils import timezone
 from pypdf import PdfReader
+from pypdf.errors import DependencyError
 
 from .models import Document, IndexedFile, Page, PiiFinding, PublishStatus, Table, TableRow
 from .pii import scan_pdf_pages
@@ -75,6 +76,33 @@ class Extraction:
 
 class OcrUnavailable(Exception):
     """OCR can't run on this machine: a package or Tesseract is missing."""
+
+
+class CantDecrypt(Exception):
+    """The PDF is encrypted and can't be opened: it needs a password, or the
+    package that decrypts it is missing."""
+
+
+NEEDS_PASSWORD = "The PDF needs a password to open"
+
+
+def _open(pdf_bytes):
+    """Open a PDF with pypdf, unlocking it if it opens without a password.
+
+    A lot of notices are locked against editing: they have an owner password
+    but no password to open, and are usually encrypted with AES. They are read
+    like any other notice. Raises CantDecrypt if a password is needed.
+    """
+    try:
+        # pypdf tries the empty password itself while opening the file, so an
+        # AES-256 file without the cryptography package fails on this line.
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        opened = not reader.is_encrypted or reader.decrypt("")
+    except DependencyError as exc:
+        raise CantDecrypt(f"Couldn't decrypt the PDF ({exc})") from exc
+    if not opened:
+        raise CantDecrypt(NEEDS_PASSWORD)
+    return reader
 
 
 def _ocr_pages(pdf_bytes, page_indices, only_if_scanned=()):
@@ -213,20 +241,21 @@ def _normalise(line):
 def _extract(pdf_bytes):
     """Read each page's text on its own, falling back to OCR page by page.
 
-    Raises only if the file can't be opened at all. A page pypdf can't read
-    doesn't affect the others: it goes to OCR like a page without text.
+    Raises only if the file can't be opened at all, or can't be decrypted. A
+    page pypdf can't read doesn't affect the others: it goes to OCR like a page
+    without text.
     """
-    reader = PdfReader(io.BytesIO(pdf_bytes))
-    if reader.is_encrypted:
-        # A lot of notices are "protected" with an owner password but open
-        # without one. This raises if a password really is needed.
-        reader.decrypt("")
+    reader = _open(pdf_bytes)
 
     pages = []
     for index in range(len(reader.pages)):
         try:
             text = clean_text(reader.pages[index].extract_text() or "")
         except Exception as exc:
+            if isinstance(exc, DependencyError) and reader.is_encrypted:
+                # AES-128 files unlock without the cryptography package, but
+                # their pages can't be decrypted. That's the whole file, not a scan.
+                raise CantDecrypt(f"Couldn't decrypt the PDF ({exc})") from exc
             logger.warning("Could not read the text of page %s: %s", index + 1, exc)
             reason = str(exc) or exc.__class__.__name__
             pages.append(PageText("", Page.Source.MISSING, f"Couldn't read the page ({reason})"))
@@ -283,7 +312,9 @@ def extract_pages(fileobj):
 
 
 def clean_text(text):
-    text = unicodedata.normalize("NFC", text)
+    # pypdf writes NUL for a glyph it can't map, mostly in Hindi. PostgreSQL
+    # can't store one in text, and it stood where a character was: a space.
+    text = unicodedata.normalize("NFC", text.replace("\x00", " "))
     lines = (" ".join(line.split()) for line in text.splitlines())
     return "\n".join(line for line in lines if line)
 
@@ -291,7 +322,10 @@ def clean_text(text):
 def read_title(fileobj):
     """The title stored in the PDF's metadata, or None."""
     try:
-        metadata = PdfReader(fileobj).metadata
+        reader = PdfReader(fileobj)
+        if reader.is_encrypted:
+            reader.decrypt("")
+        metadata = reader.metadata
     except Exception:
         return None
     title = (metadata.title or "").strip() if metadata else ""

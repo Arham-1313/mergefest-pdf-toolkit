@@ -1,6 +1,6 @@
 {
   "about": "What every table in the sample notices really contains, written by scripts/make_samples.py. `file` is relative to the repo. `rows` is the whole table, heading rows first; a merged cell's text is repeated in every row and column it covers, and `spans` says which cells were merged (row and col of the top left one, counted from 0). `pageRows` says which rows are drawn on which page. A notice with no tables has an empty list.",
-  "tableCount": 28,
+  "tableCount": 29,
   "documents": [
     {
       "file": "samples/exam-schedule-autumn-2026.pdf",
@@ -103,6 +103,30 @@
       "file": "samples/hostel-mess-bilingual-scan.pdf",
       "pageCount": 1,
       "tables": []
+    },
+    {
+      "file": "samples/mess-timings-locked.pdf",
+      "pageCount": 1,
+      "tables": [
+        {
+          "id": "mess-timings-locked",
+          "pages": [1],
+          "borders": "all",
+          "features": [],
+          "headingRows": 1,
+          "rows": [
+            ["Meal", "Timing"],
+            ["Breakfast", "07:00 to 09:00"],
+            ["Lunch", "12:30 to 14:15"],
+            ["Evening snacks", "17:30 to 18:15"],
+            ["Dinner", "19:30 to 21:30"]
+          ],
+          "spans": [],
+          "pageRows": [
+            {"page": 1, "from": 0, "to": 5}
+          ]
+        }
+      ]
     },
     {
       "file": "backend/tests/tables/pdfs/academic-fee-spring-2027.pdf",

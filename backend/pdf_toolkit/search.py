@@ -2,15 +2,18 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime, time
+from itertools import islice
 from zoneinfo import ZoneInfo
 
 from django.contrib.contenttypes.models import ContentType
-from django.db.models import Model, Q, TextField, Value
+from django.db import connection
+from django.db.models import Case, Func, IntegerField, Model, Q, TextField, Value, When
+from django.db.models.expressions import RawSQL
 from django.db.models.functions import Coalesce, Replace
 
 from . import registry
 from .models import Document, IndexedFile, Page, PublishStatus, TableRow
-from .versions import latest_versions
+from .versions import not_superseded, shown_versions, superseded
 
 PUBLISHED_STATUSES = (
     PublishStatus.CLEAN,
@@ -19,8 +22,14 @@ PUBLISHED_STATUSES = (
 )
 
 MIN_QUERY_LENGTH = 2
+# Each different word adds work for the database. Past a few dozen, SQLite gives
+# up ("Expression tree is too large") and PostgreSQL takes minutes.
+MAX_QUERY_WORDS = 10
 SNIPPET_RADIUS = 80
 MAX_REPLACED = 100
+# A snippet needs only the first matches of each word; a page full of "a" has thousands.
+MAX_SNIPPET_MATCHES = 200
+WORD_RE = re.compile(r"[A-Za-z]+")
 # Dates in a search are days in Roorkee, whatever TIME_ZONE the host app uses.
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -30,6 +39,10 @@ IST = ZoneInfo("Asia/Kolkata")
 # and the stored text is never changed.
 KEEP_HYPHEN = "-"
 DROP_HYPHEN = ""
+
+
+class TooManyWords(ValueError):
+    """The query has more different words than search can handle."""
 
 
 @dataclass
@@ -43,7 +56,15 @@ class Hit:
 
 
 def search_pages(query, limit=20, date_from=None, date_to=None, user=None, include_replaced=False):
-    """Find pages whose text contains the query, newest first.
+    """Find pages that have every word of the query, best matches first.
+
+    Words can be in any order, and a word also matches inside a longer word
+    ("intern" finds "internship"). A word repeated in the query, in any case,
+    counts once, and more than MAX_QUERY_WORDS different words raise
+    TooManyWords. Pages with the exact phrase come first. On
+    PostgreSQL the rest are ranked by full-text relevance, with a match in the
+    title counting for more than one in the text; on SQLite they come newest
+    first. Ties go to the newest.
 
     Searches Documents and the PDFs of registered models (see registry.py)
     together. Each sorts by its own date: when a Document was uploaded, or the
@@ -54,19 +75,26 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None, inclu
     (Indian time), both included. That is the same date the results are sorted
     by, so a registered object is filtered by its own date, not the upload's.
     `user` is who's searching, for registrations with visible_to. Documents
-    replaced by a newer version are left out, unless `include_replaced`.
+    replaced by a newer published version are left out, unless `include_replaced`.
     """
     query = unicodedata.normalize("NFC", " ".join(query.split()))
+    words = _different_words(query)
     if len(query) < MIN_QUERY_LENGTH:
         return []
+    if len(words) > MAX_QUERY_WORDS:
+        raise TooManyWords(f"Use at most {MAX_QUERY_WORDS} different words.")
 
+    postgres = connection.vendor == "postgresql"
     pages = (
-        _matching(Page.objects.all(), query)
-        .annotate(sort_date=Coalesce("document__uploaded_at", "indexed_file__date"))
+        _match_every_word(words)
+        .annotate(
+            sort_date=Coalesce("document__uploaded_at", "indexed_file__date"),
+            phrase_boost=_phrase_boost(query),
+        )
         .filter(_visible_to(user))
     )
     if not include_replaced:
-        pages = pages.filter(document__replaced_by=None)
+        pages = pages.filter(not_superseded("document_id"))
     # Nothing is uploaded before date.min, and it can't be converted to UTC.
     if date_from and date_from > date.min:
         start = datetime.combine(date_from, time.min, tzinfo=IST)
@@ -75,16 +103,22 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None, inclu
         end = datetime.combine(date_to, time.max, tzinfo=IST)
         pages = pages.filter(sort_date__lte=end)
 
+    order = ["-phrase_boost", "-sort_date", "-document_id", "-indexed_file_id", "number"]
+    if postgres:
+        pages = pages.annotate(rank=_rank_postgres(query))
+        order.insert(1, "-rank")
+
     pages = list(
-        pages.select_related("document", "indexed_file__content_type").order_by(
-            "-sort_date", "-document_id", "-indexed_file_id", "number"
-        )[:limit]
+        pages.select_related("document", "indexed_file__content_type").order_by(*order)[:limit]
     )
 
     objects = _objects_for(pages)
+    words = _matched_words(pages, query) if postgres and pages else {}
     hits = []
     for page in pages:
-        snippet = make_snippet(page.text, query)
+        # Add the words PostgreSQL matched, so a snippet for "applications"
+        # can show "application".
+        snippet = make_snippet(page.text, " ".join([query, *words.get(page.pk, ())]))
         if page.document_id:
             hits.append(Hit(page.document, page.number, snippet))
             continue
@@ -96,30 +130,43 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None, inclu
     return hits
 
 
-def _matching(pages, query):
-    return pages.annotate(
-        kept=_joined("text", KEEP_HYPHEN), dropped=_joined("text", DROP_HYPHEN)
-    ).filter(Q(kept__icontains=query) | Q(dropped__icontains=query))
+def _match_every_word(words):
+    if connection.vendor == "postgresql":
+        return _match_every_word_postgres(words)
+    return _match_every_word_other(words)
 
 
 def replaced_matches(query, date_from=None, date_to=None):
-    """How many replaced documents contain the query when their latest version
-    doesn't, so that leaving them out of the results isn't silent. Counts at
-    most MAX_REPLACED."""
+    """How many replaced documents match the query when the version shown in
+    their place doesn't, so that leaving them out of the results isn't silent.
+    Counts at most MAX_REPLACED. Matches as search_pages does."""
     query = unicodedata.normalize("NFC", " ".join(query.split()))
+    words = _different_words(query)
     if len(query) < MIN_QUERY_LENGTH:
         return 0
+    if len(words) > MAX_QUERY_WORDS:
+        raise TooManyWords(f"Use at most {MAX_QUERY_WORDS} different words.")
     # Only published documents on both sides, as in search_pages: one that's
     # waiting for a privacy review is neither counted nor counts as shown.
-    published = Page.objects.filter(document__publish_status__in=PUBLISHED_STATUSES)
-    pages = _matching(published.filter(document__replaced_by__isnull=False), query)
-    pages = _uploaded_between(pages, "document", date_from, date_to)
+    published = _match_every_word(words).filter(document__publish_status__in=PUBLISHED_STATUSES)
+    pages = _uploaded_between(
+        published.filter(document_id__in=superseded()), "document", date_from, date_to
+    )
     ids = pages.order_by().values_list("document_id", flat=True).distinct()[:MAX_REPLACED]
-    latest = latest_versions(ids)
-    shown = _matching(published.filter(document__in=set(latest.values())), query)
-    shown = _uploaded_between(shown, "document", date_from, date_to)
-    shown = set(shown.values_list("document_id", flat=True))
-    return sum(newest not in shown for newest in latest.values())
+    shown = shown_versions(ids)
+    matching = _uploaded_between(
+        published.filter(document__in=set(shown.values())), "document", date_from, date_to
+    )
+    matching = set(matching.values_list("document_id", flat=True))
+    return sum(newest not in matching for newest in shown.values())
+
+
+def _different_words(query):
+    """The words of the query, each once, in the order they were typed."""
+    first_spelling = {}
+    for word in query.split():
+        first_spelling.setdefault(word.lower(), word)
+    return list(first_spelling.values())
 
 
 def _visible_to(user):
@@ -178,7 +225,7 @@ def search_table_rows(query, limit=20, date_from=None, date_to=None, include_rep
     # one, so a match is always inside one cell.
     rows = _uploaded_between(TableRow.objects.all(), "table__document", date_from, date_to)
     if not include_replaced:
-        rows = rows.filter(table__document__replaced_by=None)
+        rows = rows.filter(not_superseded("table__document_id"))
     return list(
         rows.exclude(table__document__publish_status=PublishStatus.PENDING)
         .exclude(table__document__publish_status=PublishStatus.NEEDS_REVIEW)
@@ -193,6 +240,145 @@ def search_table_rows(query, limit=20, date_from=None, date_to=None, include_rep
     )
 
 
+def _match_every_word_postgres(words):
+    """Pages with every word, or with every word inside longer words.
+
+    Like SQLite, a word matches anywhere in the text or title, so "intern"
+    finds "internship". Trigram indexes make that fast. English words also
+    match by full-text search, which finds other forms of them.
+    """
+    pages = Page.objects.annotate(
+        kept=_joined("text", KEEP_HYPHEN),
+        dropped=_joined("text", DROP_HYPHEN),
+    )
+    for term in words:
+        if len(term) < 3:
+            # Too short for a trigram index; only filters what else matched.
+            pages = pages.filter(Q(text__icontains=term) | Q(document__title__icontains=term))
+            continue
+        matches = _substring_ids(term)
+        if WORD_RE.fullmatch(term) and not _is_stop_word(term):
+            # English stemming lets "applications" match "application".
+            matches += _stemmed_ids(term)
+        pages = pages.filter(pk__in=matches[0].union(*matches[1:]))
+    return pages
+
+
+def _substring_ids(term):
+    """Pages with the term in their text, their title or across a line break.
+
+    Codes, Hindi, stop words and parts of words match this way. Each query is
+    kept separate so that both trigram indexes stay usable in the UNION.
+    """
+    in_text = Page.objects.filter(text__icontains=term).order_by().values("pk")
+    documents = Document.objects.filter(title__icontains=term).values("pk")
+    in_title = Page.objects.filter(document__in=documents).order_by().values("pk")
+    # Normalized text catches words and codes split at the end of a PDF line.
+    return [in_text, in_title, _wrapped_word_ids(term)]
+
+
+def _stemmed_ids(term):
+    """Pages with a form of the English word, from the full-text indexes."""
+    from django.contrib.postgres.search import SearchQuery, SearchVector
+
+    match = SearchQuery(term, config="english")
+    # This generated column is maintained by PostgreSQL on every page update.
+    in_text = Page.objects.alias(search=_stored_vector()).filter(search=match)
+    titles = Document.objects.alias(search=SearchVector("title", config="english"))
+    documents = titles.filter(search=match).values("pk")
+    in_title = Page.objects.filter(document__in=documents)
+    return [in_text.order_by().values("pk"), in_title.order_by().values("pk")]
+
+
+def _stored_vector():
+    from django.contrib.postgres.search import SearchVectorField
+
+    return RawSQL("search_vector", [], output_field=SearchVectorField())
+
+
+def _rank_postgres(query):
+    """Relevance of the whole query, with title words (weight A) above page words (B)."""
+    from django.contrib.postgres.search import (
+        SearchQuery,
+        SearchRank,
+        SearchVector,
+        SearchVectorField,
+    )
+
+    vector = Func(
+        SearchVector("document__title", weight="A", config="english"),
+        Func(_stored_vector(), template="setweight(%(expressions)s, 'B')"),
+        arg_joiner=" || ",
+        template="(%(expressions)s)",
+        output_field=SearchVectorField(),
+    )
+    return SearchRank(vector, SearchQuery(query, config="english"))
+
+
+def _match_every_word_other(words):
+    """Pages with every word as a substring, on SQLite and anything else."""
+    pages = Page.objects.annotate(
+        kept=_joined("text", KEEP_HYPHEN),
+        dropped=_joined("text", DROP_HYPHEN),
+    )
+    for term in words:
+        pages = pages.filter(
+            Q(kept__icontains=term)
+            | Q(dropped__icontains=term)
+            | Q(document__title__icontains=term)
+        )
+    return pages
+
+
+def _phrase_boost(query):
+    """Rank an exact title phrase above an exact page phrase."""
+    phrase = r"\s+".join(re.escape(term) for term in query.split())
+    return Case(
+        When(document__title__iregex=phrase, then=Value(3)),
+        When(Q(kept__iregex=phrase) | Q(dropped__iregex=phrase), then=Value(2)),
+        default=Value(1),
+        output_field=IntegerField(),
+    )
+
+
+def _is_stop_word(term):
+    """True if PostgreSQL's English config throws this word away entirely."""
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT numnode(plainto_tsquery('english', %s))", [term])
+        return cursor.fetchone()[0] == 0
+
+
+def _wrapped_word_ids(term):
+    """Pages with the term once their line breaks are joined, with or without a split hyphen."""
+    pages = Page.objects.annotate(
+        kept=_joined("text", KEEP_HYPHEN),
+        dropped=_joined("text", DROP_HYPHEN),
+    )
+    return (
+        pages.filter(Q(kept__icontains=term) | Q(dropped__icontains=term)).order_by().values("pk")
+    )
+
+
+def _matched_words(pages, query):
+    """Return the page words PostgreSQL matched, including stemmed variants."""
+    from django.contrib.postgres.search import SearchHeadline, SearchQuery
+
+    headlines = Page.objects.filter(pk__in=[page.pk for page in pages]).annotate(
+        headline=SearchHeadline(
+            "text",
+            SearchQuery(query, config="english"),
+            config="english",
+            start_sel="\x02",
+            stop_sel="\x03",
+            highlight_all=True,
+        )
+    )
+    return {
+        pk: set(re.findall("\x02(.*?)\x03", headline, re.DOTALL))
+        for pk, headline in headlines.values_list("pk", "headline")
+    }
+
+
 def _joined(field, hyphen):
     """SQL: the text on one line, with "-\\n" replaced by `hyphen` first."""
     unwrapped = Replace(field, Value("-\n"), Value(hyphen), output_field=TextField())
@@ -200,25 +386,56 @@ def _joined(field, hyphen):
 
 
 def _join_lines(text, hyphen):
-    """The same as _joined, in Python, plus squashing runs of whitespace."""
+    """Python equivalent of _joined, also squashing repeated whitespace."""
     return " ".join(text.replace("-\n", hyphen).split())
 
 
 def make_snippet(text, query, radius=SNIPPET_RADIUS):
-    # Cut the snippet from whichever form of the text the query was found in.
+    """Show a compact region around the densest cluster of matching words."""
+    best = None
     for hyphen in (KEEP_HYPHEN, DROP_HYPHEN):
         joined = _join_lines(text, hyphen)
-        match = re.search(re.escape(query), joined, re.IGNORECASE)
-        if match is not None:
-            break
-    else:
+        matches = []
+        for term in _different_words(query):
+            found = re.finditer(re.escape(term), joined, re.IGNORECASE)
+            for match in islice(found, MAX_SNIPPET_MATCHES):
+                matches.append((match.start(), match.end(), term.lower()))
+        matches.sort()
+        best = _densest_window(matches, radius * 2, joined, best)
+
+    if best is None:
         return " ".join(text[: radius * 2].split())
 
-    start = max(match.start() - radius, 0)
-    end = min(match.end() + radius, len(joined))
+    _count, negative_start, match_end, joined = best
+    match_start = -negative_start
+    start = max(match_start - radius, 0)
+    end = min(match_end + radius, len(joined))
     snippet = joined[start:end].strip()
     if start > 0:
         snippet = "…" + snippet
     if end < len(joined):
         snippet += "…"
     return snippet
+
+
+def _densest_window(matches, width, joined, best):
+    """The window of `width` characters with the most different words.
+
+    `matches` are (start, end, word) sorted by start. Slides a window over them
+    once, keeping count of the words inside it. A window beats the best so far
+    only with more different words, so on a tie the earliest one stays.
+    """
+    inside = {}
+    right = 0
+    for left, (start, _end, word) in enumerate(matches):
+        while right < len(matches) and matches[right][0] < start + width:
+            inside[matches[right][2]] = inside.get(matches[right][2], 0) + 1
+            right += 1
+        candidate = (len(inside), -start)
+        if best is None or candidate > best[:2]:
+            match_end = max(end for _start, end, _word in matches[left:right])
+            best = (*candidate, match_end, joined)
+        inside[word] -= 1
+        if not inside[word]:
+            del inside[word]
+    return best

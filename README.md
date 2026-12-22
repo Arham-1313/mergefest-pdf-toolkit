@@ -63,7 +63,9 @@ A document's PDF is deleted from storage when the document is deleted, or when i
 | `GET documents/<id>/file/` | The PDF itself |
 | `GET documents/<id>/tables/` | The tables in a document: `{"results": [{"firstPage", "lastPage", "certain", "columns", "rows": [{"page", "cells"}]}]}`. An uncertain table has `reasons` instead of `columns` and `rows` |
 | `GET documents/<id>/thumbnail/` | The first page as a small JPEG, when available |
-| `GET search/?q=fee` | Pages containing the words, and up to 20 table rows with a cell containing them, newest first: `{"query", "results": [{"document", "page", "snippet", "olderVersions", "replaced"}], "replacedMatches", "tableRows": [{"document", "page", "columns", "cells"}]}`. Documents replaced by a newer version are left out unless you add `all=1` (see "Duplicate and revised notices"). Optional `from` and `to` (`YYYY-MM-DD`, Indian time, both included) filter by date: a document's upload date, or the date a registered model gives. Results from registered models have `"object"` instead of `"document"` (see below) |
+| `GET search/?q=fee` | Pages with all the words in any order (a word also matches inside a longer word), exact phrases first, then best matches (newest first on SQLite), and up to 20 table rows with a cell containing the whole query: `{"query", "results": [{"document", "page", "snippet", "olderVersions", "replaced"}], "replacedMatches", "tableRows": [{"document", "page", "columns", "cells"}]}`. Documents replaced by a newer version are left out unless you add `all=1` (see "Duplicate and revised notices"). Optional `from` and `to` (`YYYY-MM-DD`, Indian time, both included) filter by date: a document's upload date, or the date a registered model gives. Results from registered models have `"object"` instead of `"document"` (see below) |
+
+A search with more than 10 different words returns `400` with an `error`; a word typed twice counts once.
 
 ### Uploading and deleting through the API
 
@@ -101,6 +103,8 @@ curl -i -X DELETE -b cookies.txt \
 ```
 
 Scanned notices are read with OCR if Tesseract and the optional `ocr` packages are installed (see CONTRIBUTING.md); otherwise their pages stay without text. Each page is read on its own, and the admin shows for each page whether its text came from the PDF or from OCR, or why it's missing. The "Pages without text" filter lists documents where only some pages have no text.
+
+Notices locked against editing ("restrict editing" in Acrobat, "Protect document" in Word) have an owner password but open without one, and are read like any other notice, whether they are encrypted with RC4 or AES. A PDF that needs a password to open can't be read: it's added, and its error says "The PDF needs a password to open".
 
 ### Background extraction with Celery
 
@@ -148,7 +152,7 @@ pdfplumber is slow on pages with lines: about 0.1 seconds a page, so a 300-page 
 
 ### Duplicate and revised notices
 
-When a document's text is stored, it's compared with the others. If it's another copy of a notice (the same file, the same text exported again, or a scan of it) or a revision of one, the older document gets a link to the newer one. Search then shows only the latest version, with the number of older ones in `olderVersions`. Older versions can still be opened: `documents/<id>/` says what replaced them. If a search matches only a replaced version, say for a date that was later corrected, `replacedMatches` counts those, and `all=1` shows them.
+When a document's text is stored, it's compared with the others. If it's another copy of a notice (the same file, the same text exported again, or a scan of it) or a revision of one, the older document gets a link to the newer one. Search then shows only the latest version, with the number of older ones in `olderVersions`. A newer version that is still waiting for a privacy review replaces nothing yet: the older one stays in search until the newer one is published. Older versions can still be opened: `documents/<id>/` says what replaced them. If a search matches only a replaced version, say for a date that was later corrected, `replacedMatches` counts those, and `all=1` shows them.
 
 Hiding a notice that is still valid is worse than showing a duplicate, so similar text is never enough. Two documents are only linked automatically if:
 
@@ -215,6 +219,8 @@ In search results, a registered object looks like this:
   "snippet": "..."
 }
 ```
+
+PostgreSQL search uses its `english` full-text configuration for ASCII words, which applies English stemming (for example, `application` matches `applications`). Other terms, including Hindi text, document codes such as `CW/FEE/2026/77`, and English stop words, use case-insensitive substring matching. Those terms are matched literally rather than linguistically stemmed; the PostgreSQL `pg_trgm` indexes accelerate terms of three or more characters. SQLite checks each query word as a substring and does not apply stemming. In both backends, all query words must match, in any order, and exact phrases rank first.
 
 ## Using the viewer
 
