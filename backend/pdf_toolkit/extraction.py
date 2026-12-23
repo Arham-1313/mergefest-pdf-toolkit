@@ -18,6 +18,7 @@ from .models import Document, IndexedFile, Page, PiiFinding, PublishStatus, Tabl
 from .pii import scan_pdf_pages
 from .recovery import keep_alive, stuck_filter
 from .tables import extract_tables
+from .text import split_ligatures
 from .thumbnails import make_thumbnail
 
 logger = logging.getLogger(__name__)
@@ -311,7 +312,7 @@ def extract_pages(fileobj):
 
 
 def clean_text(text):
-    text = unicodedata.normalize("NFC", text)
+    text = split_ligatures(unicodedata.normalize("NFC", text))
     lines = (" ".join(line.split()) for line in text.splitlines())
     return "\n".join(line for line in lines if line)
 
@@ -447,10 +448,11 @@ def _store_tables(document, tables):
         if not found.certain:
             table.save()
             continue
-        table.heading = found.grid[: found.heading_rows]
+        grid = [[split_ligatures(cell) for cell in cells] for cells in found.grid]
+        table.heading = grid[: found.heading_rows]
         table.spans = found.spans
         table.save()
-        rows = zip(found.grid, found.row_pages, strict=True)
+        rows = zip(grid, found.row_pages, strict=True)
         TableRow.objects.bulk_create(
             TableRow(table=table, number=n, page=page, cells=cells, text="\n".join(cells))
             for n, (cells, page) in enumerate(list(rows)[found.heading_rows :], start=1)

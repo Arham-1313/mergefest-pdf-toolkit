@@ -4,7 +4,7 @@
     python scripts/make_samples.py
 
 pikepdf is only used here, to add the structure tags to the tagged sample, to
-finish the two forms and to lock the locked one. reportlab draws the form with
+finish the two forms, to lock the locked one and to name the ligature glyphs. reportlab draws the form with
 fields, which fpdf2 can't make.
 
 Everything in these notices and forms is invented. Real notices only go in the
@@ -1365,6 +1365,60 @@ def locked_notice():
     return entry
 
 
+# Stand-ins for the ligatures while fpdf2 lays out the text. They are as wide
+# as "fi" and "fl" in Helvetica, so the lines break where they should.
+FI, FL = "\u00fd", "\u00ff"
+
+
+def with_ligatures(text):
+    return text.replace("fi", FI).replace("fl", FL)
+
+
+def ligature_notice():
+    """A notice whose "fi" and "fl" are single glyphs, as Word and LaTeX draw
+    them. The text read from it has the ligature characters, not the letters.
+
+    fpdf2's built-in fonts can't name those glyphs, so the text is written
+    with a stand-in for each and the font's encoding is changed afterwards.
+    """
+    pdf = Notice("Office of the Dean of Academic Affairs")
+    pdf.add_page()
+    pdf.ref_line("ACAD/REG/2026/141", "9 December 2026")
+    pdf.heading("Late registration for the spring semester")
+    paragraphs = [
+        "This notification is for students who could not register for the spring semester "
+        "2026-27 on the scheduled dates. Late registration will be open for five working "
+        "days, from 4 January 2027 to 8 January 2027.",
+        "A late fine of Rs. 500 will be charged. Students must bring the fee receipt and a "
+        "filled registration form to the academic office between 10:00 and 16:00. The final "
+        "list of registered students will be put up on 11 January 2027.",
+        "Students whose flight or train was cancelled may ask for the fine to be waived. "
+        "They should attach the ticket and an affidavit to the form. No registration will "
+        "be accepted after the fifth working day.",
+    ]
+    for text in paragraphs:
+        pdf.para(with_ligatures(text))
+    pdf.signature("Dean of Academic Affairs", "IIT Roorkee")
+    entry = save(
+        pdf,
+        "late-registration-ligatures.pdf",
+        "Late registration for the spring semester",
+        "2026-12-09",
+    )
+    path = OUT / entry["file"]
+    with pikepdf.open(path, allow_overwriting_input=True) as drawn:
+        encoding = pikepdf.Dictionary(
+            Type=pikepdf.Name.Encoding,
+            BaseEncoding=pikepdf.Name.WinAnsiEncoding,
+            Differences=[ord(FI), pikepdf.Name("/fi"), ord(FL), pikepdf.Name("/fl")],
+        )
+        for font in drawn.pages[0].Resources.Font.values():
+            if font.BaseFont == pikepdf.Name.Helvetica:
+                font.Encoding = encoding
+        drawn.save(path, deterministic_id=True)
+    return entry
+
+
 def save_to(pdf, directory, name, title):
     pdf.set_title(title)
     pdf.output(directory / name)
@@ -1507,6 +1561,7 @@ def main():
         flat_form(),
         scanned_bilingual_notice(),
         locked_notice(),
+        ligature_notice(),
     ]
     for i, notice in enumerate(notices, start=1):
         notice["id"] = i

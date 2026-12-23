@@ -13,6 +13,7 @@ from django.db.models.functions import Coalesce, Replace
 
 from . import registry
 from .models import Document, IndexedFile, Page, PublishStatus, TableRow
+from .text import split_ligatures
 
 PUBLISHED_STATUSES = (
     PublishStatus.CLEAN,
@@ -74,7 +75,7 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
     by, so a registered object is filtered by its own date, not the upload's.
     `user` is who's searching, for registrations with visible_to.
     """
-    query = unicodedata.normalize("NFC", " ".join(query.split()))
+    query = split_ligatures(unicodedata.normalize("NFC", " ".join(query.split())))
     words = _different_words(query)
     if len(query) < MIN_QUERY_LENGTH:
         return []
@@ -178,7 +179,7 @@ def search_table_rows(query, limit=20, date_from=None, date_to=None):
     """Find table rows with a cell that contains the query, newest documents
     first, with the same dates as search_pages. Tables we aren't sure about
     are never searched."""
-    query = " ".join(query.split())
+    query = split_ligatures(" ".join(query.split()))
     if len(query) < MIN_QUERY_LENGTH:
         return []
 
