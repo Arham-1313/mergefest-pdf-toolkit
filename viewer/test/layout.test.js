@@ -21,6 +21,7 @@ import {
   zoomIn,
   zoomOut,
   zoomStep,
+  wholePage,
 } from "../src/layout.js";
 
 const A4 = { width: 595, height: 842 };
@@ -735,4 +736,27 @@ describe("pinch and wheel zoom math", () => {
       scrollTop: 788,
     });
   });
+});
+
+describe("wholePage", () => {
+  it.each([
+    [1, 1],
+    [7, 7],
+    [2.5, 3],
+    [2.4, 2],
+    ["3", 3],
+    [" 12 ", 12],
+    ["2.5", 3],
+    [0, 0],
+    [-3, -3],
+  ])("keeps or rounds the number in %j", (value, page) => {
+    expect(wholePage(value)).toBe(page);
+  });
+
+  it.each([NaN, Infinity, -Infinity, "abc", "", " ", null, undefined, true, {}, []])(
+    "falls back to page 1 for %j",
+    (value) => {
+      expect(wholePage(value)).toBe(1);
+    },
+  );
 });

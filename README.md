@@ -251,7 +251,7 @@ setWorkerSrc(workerSrc);
 | Component | Props |
 | --- | --- |
 | `PdfThumbnail` | `url` (required PDF fallback), `thumbnailUrl` (optional first-page server preview), `page` (default 1), `width` in pixels (default 120), `className`, `label` (accessible label, defaults to `Page <n>`), `decorative` (default false; hides the thumbnail from screen readers) |
-| `PdfViewer` | `url` (required), `title`, `fileName` (suggested download name), `initialPage` (default 1), `onPageChange(page)`, `fillable` (default `false`, see [Filling in forms](#filling-in-forms)), `className`, `style` |
+| `PdfViewer` | `url` (required), `title`, `fileName` (suggested download name), `initialPage` (default 1; rounded, and anything that isn't a number opens page 1), `onPageChange(page)`, `fillable` (default `false`, see [Filling in forms](#filling-in-forms)), `className`, `style` |
 
 `title` shows the notice's title in the toolbar and names the viewer for screen readers. Pass `title={true}` to use the title stored in the PDF instead; if it has none, nothing is shown. Long titles are cut off with "…", with the full title on hover.
 
