@@ -235,7 +235,7 @@ export function contentWordOverlap(oldTokens, newTokens) {
   const toContentSet = (tokens) => {
     const set = new Set();
     for (const t of tokens) {
-      const w = t.text.toLowerCase().replace(/^[^\w]+|[^\w]+$/g, "");
+      const w = t.text.toLowerCase().replace(/^[^\p{L}\p{M}\p{N}_]+|[^\p{L}\p{M}\p{N}_]+$/gu, "");
       if (w.length > 1 && !STOP_WORDS.has(w)) set.add(w);
     }
     return set;

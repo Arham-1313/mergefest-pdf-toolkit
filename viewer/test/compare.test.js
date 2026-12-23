@@ -326,3 +326,16 @@ describe("hyphenated line breaks", () => {
     expect(diffTokens(whole, split).changes).toHaveLength(0);
   });
 });
+
+it("compares identical Hindi notices and detects a changed exam day", () => {
+  const notice = "अंतिम परीक्षा सोमवार को मुख्य भवन में होगी।";
+  const original = makeTokens(notice);
+  expect(diffTokens(original, original)).toMatchObject({
+    status: "ok",
+    similarity: 1,
+    changes: [],
+  });
+  const updated = makeTokens(notice.replace("सोमवार", "मंगलवार"));
+  expect(diffTokens(original, updated)).toMatchObject({ status: "ok", summary: { changed: 1 } });
+  expect(contentWordOverlap(makeTokens("दिन"), makeTokens("दीन"))).toBe(0);
+});
