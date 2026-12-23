@@ -19,6 +19,7 @@ from .pii import scan_pdf_pages
 from .recovery import keep_alive, stuck_filter
 from .tables import extract_tables
 from .thumbnails import make_thumbnail
+from .versions import forget, update_versions
 
 logger = logging.getLogger(__name__)
 
@@ -311,7 +312,9 @@ def extract_pages(fileobj):
 
 
 def clean_text(text):
-    text = unicodedata.normalize("NFC", text)
+    # pypdf writes NUL for a glyph it can't map, mostly in Hindi. PostgreSQL
+    # can't store one in text, and it stood where a character was: a space.
+    text = unicodedata.normalize("NFC", text.replace("\x00", " "))
     lines = (" ".join(line.split()) for line in text.splitlines())
     return "\n".join(line for line in lines if line)
 
@@ -399,6 +402,7 @@ def _record_failure(document, pdf_bytes, error, expected_version=None):
             locked.page_count = 0
             locked.file_sha256 = ""
             fields += ["page_count", "file_sha256"]
+            forget(locked)
         locked.index_error = error
         locked.indexed_at = (
             None
@@ -474,6 +478,9 @@ def index_document(document, expected_version=None):
     follow the same rule. Queued attempts must claim a waiting version.
     Direct calls may also re-read a completed file. Both discard stale
     results after a replacement.
+
+    Last, the document is compared with the others to find older and newer
+    versions of the same notice (see versions.py).
     """
     candidates = Document.objects.filter(pk=document.pk)
     if expected_version is None:
@@ -602,6 +609,7 @@ def index_document(document, expected_version=None):
     document.extraction_status = Document.ExtractionStatus.DONE
     document.publish_status = locked.publish_status
     generate_thumbnail()
+    update_versions(document)
     return True
 
 

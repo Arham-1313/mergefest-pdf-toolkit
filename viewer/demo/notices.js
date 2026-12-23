@@ -28,17 +28,24 @@ export async function loadNotices() {
   return { notices, searchable: false };
 }
 
-export async function searchNotices(query, { from = "", to = "" } = {}) {
+export async function searchNotices(query, { from = "", to = "", all = false } = {}) {
   const params = new URLSearchParams({ q: query });
   if (from) params.set("from", from);
   if (to) params.set("to", to);
+  if (all) params.set("all", "1");
   const response = await fetch(`/api/pdf/search/?${params}`);
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     throw new Error(data.error || `Search failed (${response.status})`);
   }
-  const { results, tableRows = [] } = await response.json();
-  return { pages: results, tableRows };
+  const { results, tableRows = [], replacedMatches = 0 } = await response.json();
+  return { pages: results, tableRows, replacedMatches };
+}
+
+export async function loadVersions(id, signal) {
+  const response = await fetch(`/api/pdf/documents/${id}/`, { signal });
+  const { replacedBy = null, replaces = [] } = response.ok ? await response.json() : {};
+  return { replacedBy, replaces };
 }
 
 export async function loadTables(id, signal) {
