@@ -14,6 +14,7 @@ from django.db.models.functions import Coalesce, Replace
 from . import registry
 from .models import Document, IndexedFile, Page, PublishStatus, TableRow
 from .text import split_ligatures
+from .versions import not_superseded, shown_versions, superseded
 
 PUBLISHED_STATUSES = (
     PublishStatus.CLEAN,
@@ -26,6 +27,7 @@ MIN_QUERY_LENGTH = 2
 # up ("Expression tree is too large") and PostgreSQL takes minutes.
 MAX_QUERY_WORDS = 10
 SNIPPET_RADIUS = 80
+MAX_REPLACED = 100
 # A snippet needs only the first matches of each word; a page full of "a" has thousands.
 MAX_SNIPPET_MATCHES = 200
 WORD_RE = re.compile(r"[A-Za-z]+")
@@ -54,7 +56,7 @@ class Hit:
     obj: Model | None = None
 
 
-def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
+def search_pages(query, limit=20, date_from=None, date_to=None, user=None, include_replaced=False):
     """Find pages that have every word of the query, best matches first.
 
     Words can be in any order, and a word also matches inside a longer word
@@ -73,7 +75,8 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
     `date_from` and `date_to` keep pages whose sort date falls on those days
     (Indian time), both included. That is the same date the results are sorted
     by, so a registered object is filtered by its own date, not the upload's.
-    `user` is who's searching, for registrations with visible_to.
+    `user` is who's searching, for registrations with visible_to. Documents
+    replaced by a newer published version are left out, unless `include_replaced`.
     """
     query = split_ligatures(unicodedata.normalize("NFC", " ".join(query.split())))
     words = _different_words(query)
@@ -83,11 +86,16 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
         raise TooManyWords(f"Use at most {MAX_QUERY_WORDS} different words.")
 
     postgres = connection.vendor == "postgresql"
-    pages = _match_every_word_postgres(words) if postgres else _match_every_word_other(words)
-    pages = pages.annotate(
-        sort_date=Coalesce("document__uploaded_at", "indexed_file__date"),
-        phrase_boost=_phrase_boost(query),
-    ).filter(_visible_to(user))
+    pages = (
+        _match_every_word(words)
+        .annotate(
+            sort_date=Coalesce("document__uploaded_at", "indexed_file__date"),
+            phrase_boost=_phrase_boost(query),
+        )
+        .filter(_visible_to(user))
+    )
+    if not include_replaced:
+        pages = pages.filter(not_superseded("document_id"))
     # Nothing is uploaded before date.min, and it can't be converted to UTC.
     if date_from and date_from > date.min:
         start = datetime.combine(date_from, time.min, tzinfo=IST)
@@ -121,6 +129,37 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None):
         if obj is not None:
             hits.append(Hit(None, page.number, snippet, source=indexed, obj=obj))
     return hits
+
+
+def _match_every_word(words):
+    if connection.vendor == "postgresql":
+        return _match_every_word_postgres(words)
+    return _match_every_word_other(words)
+
+
+def replaced_matches(query, date_from=None, date_to=None):
+    """How many replaced documents match the query when the version shown in
+    their place doesn't, so that leaving them out of the results isn't silent.
+    Counts at most MAX_REPLACED. Matches as search_pages does."""
+    query = split_ligatures(unicodedata.normalize("NFC", " ".join(query.split())))
+    words = _different_words(query)
+    if len(query) < MIN_QUERY_LENGTH:
+        return 0
+    if len(words) > MAX_QUERY_WORDS:
+        raise TooManyWords(f"Use at most {MAX_QUERY_WORDS} different words.")
+    # Only published documents on both sides, as in search_pages: one that's
+    # waiting for a privacy review is neither counted nor counts as shown.
+    published = _match_every_word(words).filter(document__publish_status__in=PUBLISHED_STATUSES)
+    pages = _uploaded_between(
+        published.filter(document_id__in=superseded()), "document", date_from, date_to
+    )
+    ids = pages.order_by().values_list("document_id", flat=True).distinct()[:MAX_REPLACED]
+    shown = shown_versions(ids)
+    matching = _uploaded_between(
+        published.filter(document__in=set(shown.values())), "document", date_from, date_to
+    )
+    matching = set(matching.values_list("document_id", flat=True))
+    return sum(newest not in matching for newest in shown.values())
 
 
 def _different_words(query):
@@ -175,10 +214,10 @@ def _uploaded_between(matches, document, date_from, date_to):
     return matches
 
 
-def search_table_rows(query, limit=20, date_from=None, date_to=None):
+def search_table_rows(query, limit=20, date_from=None, date_to=None, include_replaced=False):
     """Find table rows with a cell that contains the query, newest documents
     first, with the same dates as search_pages. Tables we aren't sure about
-    are never searched."""
+    are never searched, nor are replaced documents unless `include_replaced`."""
     query = split_ligatures(" ".join(query.split()))
     if len(query) < MIN_QUERY_LENGTH:
         return []
@@ -186,6 +225,8 @@ def search_table_rows(query, limit=20, date_from=None, date_to=None):
     # TableRow.text has a line break between cells and the query can't have
     # one, so a match is always inside one cell.
     rows = _uploaded_between(TableRow.objects.all(), "table__document", date_from, date_to)
+    if not include_replaced:
+        rows = rows.filter(not_superseded("table__document_id"))
     return list(
         rows.exclude(table__document__publish_status=PublishStatus.PENDING)
         .exclude(table__document__publish_status=PublishStatus.NEEDS_REVIEW)

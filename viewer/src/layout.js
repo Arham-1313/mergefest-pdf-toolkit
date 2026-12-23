@@ -178,6 +178,13 @@ function clamp(value, maximum) {
   return Math.max(0, Math.min(value, maximum));
 }
 
+// The page an app asked for, as a whole number. Apps pass what they read from
+// a URL: 2.5 is rounded, "3" is 3, and NaN, Infinity or "abc" mean page 1.
+export function wholePage(value) {
+  const number = typeof value === "string" && value.trim() ? Number(value) : value;
+  return Number.isFinite(number) ? Math.round(number) : 1;
+}
+
 function bottom(box) {
   return box ? box.top + box.height : 0;
 }

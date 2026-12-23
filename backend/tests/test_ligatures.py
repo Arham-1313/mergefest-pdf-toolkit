@@ -5,8 +5,8 @@ from django.urls import reverse
 from pypdf import PdfReader
 
 from pdf_toolkit.extraction import _store_tables, clean_text
-from pdf_toolkit.models import Document
-from pdf_toolkit.search import search_pages, search_table_rows
+from pdf_toolkit.models import Document, Page
+from pdf_toolkit.search import replaced_matches, search_pages, search_table_rows
 from pdf_toolkit.tables import ExtractedTable
 from pdf_toolkit.text import split_ligatures
 
@@ -80,3 +80,16 @@ def test_table_cells_are_stored_and_found_without_ligatures(db):
     assert stored.rows.get().cells == ["Office copy", "Rs. 50"]
     assert [row.cells for row in search_table_rows("office copy")] == [["Office copy", "Rs. 50"]]
     assert [row.cells for row in search_table_rows("oﬃce")] == [["Office copy", "Rs. 50"]]
+
+
+def test_a_query_with_a_ligature_counts_replaced_notices_too(db, client):
+    """Only the replaced notice says "fine": the one shown in its place says "fee"."""
+    newer = Document.objects.create(title="Late fee", file="fee.pdf")
+    Page.objects.create(document=newer, number=1, text="Late fee of Rs. 50")
+    older = Document.objects.create(title="Late fine", file="fine.pdf", replaced_by=newer)
+    Page.objects.create(document=older, number=1, text="Late fine of Rs. 50")
+
+    assert replaced_matches("late fine") == 1
+    assert replaced_matches("late ﬁne") == 1
+    data = client.get(reverse("pdf_toolkit:search"), {"q": "late ﬁne"}).json()
+    assert (data["results"], data["replacedMatches"]) == ([], 1)

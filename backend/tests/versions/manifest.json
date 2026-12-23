@@ -1,0 +1,622 @@
+[
+ {
+  "id": "hostel-fee",
+  "family": "hostel-fee",
+  "tune": true,
+  "kind": "original",
+  "of": null,
+  "title": "Hostel fee for Spring 2026-27",
+  "uploaded": "2026-12-01",
+  "file": "hostel-fee.pdf"
+ },
+ {
+  "id": "hostel-fee-again",
+  "family": "hostel-fee",
+  "tune": true,
+  "kind": "same-file",
+  "of": "hostel-fee",
+  "title": "Hostel fee notice",
+  "uploaded": "2026-12-03",
+  "file": "hostel-fee.pdf"
+ },
+ {
+  "id": "hostel-fee-export",
+  "family": "hostel-fee",
+  "tune": true,
+  "kind": "export",
+  "of": "hostel-fee",
+  "title": "Hostel fee for Spring 2026-27",
+  "uploaded": "2026-12-04",
+  "file": "hostel-fee-export.pdf"
+ },
+ {
+  "id": "hostel-fee-scan",
+  "family": "hostel-fee",
+  "tune": true,
+  "kind": "scan",
+  "of": "hostel-fee",
+  "title": "Hostel fee (scanned copy)",
+  "uploaded": "2026-12-05",
+  "file": "hostel-fee-scan.pdf"
+ },
+ {
+  "id": "hostel-fee-r1",
+  "family": "hostel-fee",
+  "tune": true,
+  "kind": "revision",
+  "of": "hostel-fee",
+  "title": "Revised: Hostel fee for Spring 2026-27",
+  "uploaded": "2026-12-09",
+  "file": "hostel-fee-r1.pdf"
+ },
+ {
+  "id": "hostel-fee-r2",
+  "family": "hostel-fee",
+  "tune": true,
+  "kind": "revision",
+  "of": "hostel-fee-r1",
+  "title": "Revised: Hostel fee for Spring 2026-27",
+  "uploaded": "2026-12-20",
+  "file": "hostel-fee-r2.pdf"
+ },
+ {
+  "id": "hostel-fee-2027",
+  "family": "hostel-fee",
+  "tune": true,
+  "kind": "next-year",
+  "of": null,
+  "title": "Hostel fee for Spring 2027-28",
+  "uploaded": "2027-12-02",
+  "file": "hostel-fee-2027.pdf"
+ },
+ {
+  "id": "mess-mid",
+  "family": "mess-timings",
+  "tune": true,
+  "kind": "original",
+  "of": null,
+  "title": "Mess timings during mid-semester examinations",
+  "uploaded": "2026-09-14",
+  "file": "mess-mid.pdf"
+ },
+ {
+  "id": "mess-mid-r1",
+  "family": "mess-timings",
+  "tune": true,
+  "kind": "revision",
+  "of": "mess-mid",
+  "title": "Mess timings during mid-semester examinations",
+  "uploaded": "2026-09-17",
+  "file": "mess-mid-r1.pdf"
+ },
+ {
+  "id": "mess-mid-scan",
+  "family": "mess-timings",
+  "tune": true,
+  "kind": "scan",
+  "of": "mess-mid-r1",
+  "title": "Mess timings (scan)",
+  "uploaded": "2026-09-18",
+  "file": "mess-mid-scan.pdf"
+ },
+ {
+  "id": "mess-end",
+  "family": "mess-timings",
+  "tune": true,
+  "kind": "other",
+  "of": null,
+  "title": "Mess timings during end-semester examinations",
+  "uploaded": "2026-11-16",
+  "file": "mess-end.pdf"
+ },
+ {
+  "id": "mess-end-r1",
+  "family": "mess-timings",
+  "tune": true,
+  "kind": "revision",
+  "of": "mess-end",
+  "title": "Revised: Mess timings during end-semester examinations",
+  "uploaded": "2026-11-20",
+  "file": "mess-end-r1.pdf"
+ },
+ {
+  "id": "mess-2027",
+  "family": "mess-timings",
+  "tune": true,
+  "kind": "next-year",
+  "of": null,
+  "title": "Mess timings during mid-semester examinations",
+  "uploaded": "2027-09-13",
+  "file": "mess-2027.pdf"
+ },
+ {
+  "id": "library",
+  "family": "library-hours",
+  "tune": true,
+  "kind": "original",
+  "of": null,
+  "title": "Library hours during examinations",
+  "uploaded": "2026-11-10",
+  "file": "library.pdf"
+ },
+ {
+  "id": "library-export",
+  "family": "library-hours",
+  "tune": true,
+  "kind": "export",
+  "of": "library",
+  "title": "Library hours during exams",
+  "uploaded": "2026-11-11",
+  "file": "library-export.pdf"
+ },
+ {
+  "id": "library-r1",
+  "family": "library-hours",
+  "tune": true,
+  "kind": "revision",
+  "of": "library",
+  "title": "Corrigendum: Library hours during examinations",
+  "uploaded": "2026-11-13",
+  "file": "library-r1.pdf"
+ },
+ {
+  "id": "library-2027",
+  "family": "library-hours",
+  "tune": true,
+  "kind": "next-year",
+  "of": null,
+  "title": "Library hours during examinations",
+  "uploaded": "2027-11-09",
+  "file": "library-2027.pdf"
+ },
+ {
+  "id": "rooms-1",
+  "family": "room-lists",
+  "tune": true,
+  "kind": "original",
+  "of": null,
+  "title": "Room allotment for first year students, Part 1",
+  "uploaded": "2026-07-06",
+  "file": "rooms-1.pdf"
+ },
+ {
+  "id": "rooms-2",
+  "family": "room-lists",
+  "tune": true,
+  "kind": "other",
+  "of": null,
+  "title": "Room allotment for first year students, Part 2",
+  "uploaded": "2026-07-08",
+  "file": "rooms-2.pdf"
+ },
+ {
+  "id": "rooms-1-scan",
+  "family": "room-lists",
+  "tune": true,
+  "kind": "scan",
+  "of": "rooms-1",
+  "title": "rooms rajendra scan",
+  "uploaded": "2026-07-09",
+  "file": "rooms-1-scan.pdf"
+ },
+ {
+  "id": "registration-hi",
+  "family": "registration-hi",
+  "tune": true,
+  "kind": "original",
+  "of": null,
+  "title": "वसंत सत्र 2026-27 के लिए पंजीकरण",
+  "uploaded": "2026-12-04",
+  "file": "registration-hi.pdf"
+ },
+ {
+  "id": "registration-hi-export",
+  "family": "registration-hi",
+  "tune": true,
+  "kind": "export",
+  "of": "registration-hi",
+  "title": "वसंत सत्र 2026-27 के लिए पंजीकरण",
+  "uploaded": "2026-12-05",
+  "file": "registration-hi-export.pdf"
+ },
+ {
+  "id": "registration-hi-r1",
+  "family": "registration-hi",
+  "tune": true,
+  "kind": "revision",
+  "of": "registration-hi",
+  "title": "संशोधित: वसंत सत्र 2026-27 के लिए पंजीकरण",
+  "uploaded": "2026-12-12",
+  "file": "registration-hi-r1.pdf"
+ },
+ {
+  "id": "registration-hi-2027",
+  "family": "registration-hi",
+  "tune": true,
+  "kind": "next-year",
+  "of": null,
+  "title": "वसंत सत्र 2027-28 के लिए पंजीकरण",
+  "uploaded": "2027-12-03",
+  "file": "registration-hi-2027.pdf"
+ },
+ {
+  "id": "convocation",
+  "family": "convocation",
+  "tune": true,
+  "kind": "original",
+  "of": null,
+  "title": "Registration for the Convocation 2026",
+  "uploaded": "2026-09-01",
+  "file": "convocation.pdf"
+ },
+ {
+  "id": "convocation-r1",
+  "family": "convocation",
+  "tune": true,
+  "kind": "revision",
+  "of": "convocation",
+  "title": "Revised: Registration for the Convocation 2026",
+  "uploaded": "2026-09-08",
+  "file": "convocation-r1.pdf"
+ },
+ {
+  "id": "convocation-r2",
+  "family": "convocation",
+  "tune": true,
+  "kind": "revision",
+  "of": "convocation-r1",
+  "title": "Second revision: Registration for the Convocation 2026",
+  "uploaded": "2026-09-14",
+  "file": "convocation-r2.pdf"
+ },
+ {
+  "id": "convocation-r2-again",
+  "family": "convocation",
+  "tune": true,
+  "kind": "same-file",
+  "of": "convocation-r2",
+  "title": "Convocation registration",
+  "uploaded": "2026-09-15",
+  "file": "convocation-r2.pdf"
+ },
+ {
+  "id": "convocation-2027",
+  "family": "convocation",
+  "tune": true,
+  "kind": "next-year",
+  "of": null,
+  "title": "Registration for the Convocation 2027",
+  "uploaded": "2027-09-02",
+  "file": "convocation-2027.pdf"
+ },
+ {
+  "id": "sports-pool",
+  "family": "sports-timings",
+  "tune": true,
+  "kind": "original",
+  "of": null,
+  "title": "Winter timings of the swimming pool",
+  "uploaded": "2026-11-02",
+  "file": "sports-pool.pdf"
+ },
+ {
+  "id": "sports-gym",
+  "family": "sports-timings",
+  "tune": true,
+  "kind": "other",
+  "of": null,
+  "title": "Winter timings of the gymnasium",
+  "uploaded": "2026-11-03",
+  "file": "sports-gym.pdf"
+ },
+ {
+  "id": "sports-pool-r1",
+  "family": "sports-timings",
+  "tune": true,
+  "kind": "revision",
+  "of": "sports-pool",
+  "title": "Revised: Winter timings of the swimming pool",
+  "uploaded": "2026-11-12",
+  "file": "sports-pool-r1.pdf"
+ },
+ {
+  "id": "residents-spray",
+  "family": "all-residents",
+  "tune": true,
+  "kind": "original",
+  "of": null,
+  "title": "Notice for all residents",
+  "uploaded": "2026-08-03",
+  "file": "residents-spray.pdf"
+ },
+ {
+  "id": "residents-cycles",
+  "family": "all-residents",
+  "tune": true,
+  "kind": "other",
+  "of": null,
+  "title": "Revised: Notice for all residents",
+  "uploaded": "2026-08-12",
+  "file": "residents-cycles.pdf"
+ },
+ {
+  "id": "residents-heaters",
+  "family": "all-residents",
+  "tune": true,
+  "kind": "other",
+  "of": null,
+  "title": "Notice for all residents",
+  "uploaded": "2026-10-26",
+  "file": "residents-heaters.pdf"
+ },
+ {
+  "id": "vacation",
+  "family": "winter-vacation",
+  "tune": false,
+  "kind": "original",
+  "of": null,
+  "title": "Winter vacation: leaving the bhawans",
+  "uploaded": "2026-11-20",
+  "file": "vacation.pdf"
+ },
+ {
+  "id": "vacation-export",
+  "family": "winter-vacation",
+  "tune": false,
+  "kind": "export",
+  "of": "vacation",
+  "title": "Winter vacation: leaving the bhawans",
+  "uploaded": "2026-11-20",
+  "file": "vacation-export.pdf"
+ },
+ {
+  "id": "vacation-scan",
+  "family": "winter-vacation",
+  "tune": false,
+  "kind": "scan",
+  "of": "vacation",
+  "title": "Scan0031",
+  "uploaded": "2026-11-23",
+  "file": "vacation-scan.pdf"
+ },
+ {
+  "id": "vacation-r1",
+  "family": "winter-vacation",
+  "tune": false,
+  "kind": "revision",
+  "of": "vacation",
+  "title": "Winter vacation: leaving the bhawans (revised)",
+  "uploaded": "2026-11-25",
+  "file": "vacation-r1.pdf"
+ },
+ {
+  "id": "vacation-2027",
+  "family": "winter-vacation",
+  "tune": false,
+  "kind": "next-year",
+  "of": null,
+  "title": "Winter vacation: leaving the bhawans",
+  "uploaded": "2027-11-19",
+  "file": "vacation-2027.pdf"
+ },
+ {
+  "id": "opd",
+  "family": "opd",
+  "tune": false,
+  "kind": "original",
+  "of": null,
+  "title": "Outpatient timings from January 2027",
+  "uploaded": "2026-12-28",
+  "file": "opd.pdf"
+ },
+ {
+  "id": "opd-r1",
+  "family": "opd",
+  "tune": false,
+  "kind": "revision",
+  "of": "opd",
+  "title": "Revised: Outpatient timings from January 2027",
+  "uploaded": "2027-01-04",
+  "file": "opd-r1.pdf"
+ },
+ {
+  "id": "opd-r1-scan",
+  "family": "opd",
+  "tune": false,
+  "kind": "scan",
+  "of": "opd-r1",
+  "title": "Outpatient timings",
+  "uploaded": "2027-01-05",
+  "file": "opd-r1-scan.pdf"
+ },
+ {
+  "id": "opd-2028",
+  "family": "opd",
+  "tune": false,
+  "kind": "next-year",
+  "of": null,
+  "title": "Outpatient timings from January 2028",
+  "uploaded": "2027-12-28",
+  "file": "opd-2028.pdf"
+ },
+ {
+  "id": "scholarship",
+  "family": "scholarship",
+  "tune": false,
+  "kind": "original",
+  "of": null,
+  "title": "Merit-cum-means scholarship 2026-27",
+  "uploaded": "2026-10-05",
+  "file": "scholarship.pdf"
+ },
+ {
+  "id": "scholarship-r1",
+  "family": "scholarship",
+  "tune": false,
+  "kind": "revision",
+  "of": "scholarship",
+  "title": "Last date extended: scholarship forms",
+  "uploaded": "2026-10-22",
+  "file": "scholarship-r1.pdf"
+ },
+ {
+  "id": "scholarship-r2",
+  "family": "scholarship",
+  "tune": false,
+  "kind": "revision",
+  "of": "scholarship-r1",
+  "title": "Amended: Merit-cum-means scholarship 2026-27",
+  "uploaded": "2026-11-03",
+  "file": "scholarship-r2.pdf"
+ },
+ {
+  "id": "scholarship-sports",
+  "family": "scholarship",
+  "tune": false,
+  "kind": "other",
+  "of": null,
+  "title": "Sports scholarship 2026-27",
+  "uploaded": "2026-10-06",
+  "file": "scholarship-sports.pdf"
+ },
+ {
+  "id": "scholarship-2027",
+  "family": "scholarship",
+  "tune": false,
+  "kind": "next-year",
+  "of": null,
+  "title": "Merit-cum-means scholarship 2027-28",
+  "uploaded": "2027-10-04",
+  "file": "scholarship-2027.pdf"
+ },
+ {
+  "id": "water-govind",
+  "family": "water-supply-mixed",
+  "tune": false,
+  "kind": "original",
+  "of": null,
+  "title": "Water supply / पानी की आपूर्ति: Govind Bhawan",
+  "uploaded": "2026-10-08",
+  "file": "water-govind.pdf"
+ },
+ {
+  "id": "water-govind-r1",
+  "family": "water-supply-mixed",
+  "tune": false,
+  "kind": "revision",
+  "of": "water-govind",
+  "title": "संशोधित / Revised: Water supply / पानी की आपूर्ति: Govind Bhawan",
+  "uploaded": "2026-10-10",
+  "file": "water-govind-r1.pdf"
+ },
+ {
+  "id": "water-govind-scan",
+  "family": "water-supply-mixed",
+  "tune": false,
+  "kind": "scan",
+  "of": "water-govind-r1",
+  "title": "water supply scan",
+  "uploaded": "2026-10-10",
+  "file": "water-govind-scan.pdf"
+ },
+ {
+  "id": "water-cautley",
+  "family": "water-supply-mixed",
+  "tune": false,
+  "kind": "other",
+  "of": null,
+  "title": "Water supply / पानी की आपूर्ति: Cautley Bhawan",
+  "uploaded": "2026-10-08",
+  "file": "water-cautley.pdf"
+ },
+ {
+  "id": "fee-hi",
+  "family": "fee-hi",
+  "tune": false,
+  "kind": "original",
+  "of": null,
+  "title": "मेस शुल्क जमा करने की सूचना",
+  "uploaded": "2026-11-02",
+  "file": "fee-hi.pdf"
+ },
+ {
+  "id": "fee-hi-again",
+  "family": "fee-hi",
+  "tune": false,
+  "kind": "same-file",
+  "of": "fee-hi",
+  "title": "मेस शुल्क",
+  "uploaded": "2026-11-03",
+  "file": "fee-hi.pdf"
+ },
+ {
+  "id": "fee-hi-r1",
+  "family": "fee-hi",
+  "tune": false,
+  "kind": "revision",
+  "of": "fee-hi",
+  "title": "मेस शुल्क जमा करने की सूचना",
+  "uploaded": "2026-11-09",
+  "file": "fee-hi-r1.pdf"
+ },
+ {
+  "id": "workshop",
+  "family": "workshop",
+  "tune": false,
+  "kind": "original",
+  "of": null,
+  "title": "Workshop on using online journals",
+  "uploaded": "2026-08-03",
+  "file": "workshop.pdf"
+ },
+ {
+  "id": "workshop-again",
+  "family": "workshop",
+  "tune": false,
+  "kind": "other",
+  "of": null,
+  "title": "Workshop on using online journals",
+  "uploaded": "2026-08-17",
+  "file": "workshop-again.pdf"
+ },
+ {
+  "id": "workshop-scan",
+  "family": "workshop",
+  "tune": false,
+  "kind": "scan",
+  "of": "workshop",
+  "title": "Workshop on using online journals",
+  "uploaded": "2026-08-05",
+  "file": "workshop-scan.pdf"
+ },
+ {
+  "id": "library-books",
+  "family": "library-notice",
+  "tune": false,
+  "kind": "original",
+  "of": null,
+  "title": "Library notice",
+  "uploaded": "2026-09-07",
+  "file": "library-books.pdf"
+ },
+ {
+  "id": "library-printing",
+  "family": "library-notice",
+  "tune": false,
+  "kind": "other",
+  "of": null,
+  "title": "Revised: Library notice",
+  "uploaded": "2026-09-21",
+  "file": "library-printing.pdf"
+ },
+ {
+  "id": "library-thesis",
+  "family": "library-notice",
+  "tune": false,
+  "kind": "other",
+  "of": null,
+  "title": "Library notice",
+  "uploaded": "2026-10-05",
+  "file": "library-thesis.pdf"
+ }
+]

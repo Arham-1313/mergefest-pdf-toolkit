@@ -65,7 +65,7 @@ def test_page_results_are_the_same_as_before(client, add_sample):
     [hit] = search_pages("Slot D3")
     [result] = client.get(reverse("pdf_toolkit:search"), {"q": "Slot D3"}).json()["results"]
 
-    assert set(result) == {"document", "page", "snippet"}
+    assert set(result) == {"document", "page", "snippet", "olderVersions", "replaced"}
     assert (result["page"], result["snippet"]) == (hit.page, hit.snippet)
 
 
@@ -188,9 +188,10 @@ def test_uncertain_tables_are_not_searched(client, db):
 def test_search_does_not_query_for_every_row(client, db, django_assert_max_num_queries):
     for _ in range(5):
         add_rows([["Slot D3", ""], ["Slot D3", ""]])
-    # PostgreSQL asks two more fixed questions: which words are stop words, and
-    # which words matched, for the snippets. Neither depends on the number of rows.
-    queries = 5 if connection.vendor == "postgresql" else 2
+    # The pages, the rows, and the replaced documents that match. PostgreSQL asks
+    # fixed questions on top: which words are stop words, and which words matched,
+    # for the snippets. None of it depends on the number of rows.
+    queries = 7 if connection.vendor == "postgresql" else 3
     with django_assert_max_num_queries(queries):
         client.get(reverse("pdf_toolkit:search"), {"q": "Slot D3"})
 

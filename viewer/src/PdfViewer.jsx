@@ -17,6 +17,7 @@ import {
   zoomIn,
   zoomOut,
   zoomStep,
+  wholePage,
 } from "./layout.js";
 import PdfPage from "./PdfPage.jsx";
 import Toolbar from "./Toolbar.jsx";
@@ -127,8 +128,8 @@ function Viewer({
   const [page, setPage] = useState(1);
   const [gesturePreview, setGesturePreview] = useState(null);
   const pageRef = useRef(1);
-  const firstPage = useRef(initialPage);
-  const alignInitialPage = useRef(initialPage > 1);
+  const firstPage = useRef(wholePage(initialPage));
+  const alignInitialPage = useRef(wholePage(initialPage) > 1);
   // Set by Fit page: the page to bring to the top once the new layout is drawn.
   const fitAlignPage = useRef(null);
   const committed = useRef(null);
@@ -200,7 +201,7 @@ function Viewer({
     alignInitialPage.current = false;
     const el = scrollRef.current;
     if (!el || !layout.length) return;
-    const target = Math.min(Math.max(number, 1), layout.length);
+    const target = Math.min(Math.max(wholePage(number), 1), layout.length);
     if (say) announce(`Page ${target} of ${layout.length}`);
     el.scrollTop = layout[target - 1].top - PAGE_GAP;
     if (committed.current) {
