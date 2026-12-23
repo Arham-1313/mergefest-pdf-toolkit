@@ -230,10 +230,10 @@ def test_visible_to_is_applied_before_the_limit(saved):
 
 
 @pytest.mark.django_db
-def test_documents_api_is_unchanged(add_sample, client):
+def test_documents_api_has_no_object_fields(add_sample, client):
     fee = add_sample(FEE)
     [hit] = search(client, "mess advance")
-    assert set(hit) == {"document", "page", "snippet"}
+    assert set(hit) == {"document", "page", "snippet", "olderVersions", "replaced"}
     assert hit["document"]["id"] == fee.pk
 
 

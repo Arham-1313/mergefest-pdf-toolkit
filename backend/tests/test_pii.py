@@ -301,7 +301,11 @@ def test_migration_0007_marks_existing_documents_approved():
         )
         executor.loader.build_graph()
         executor.migrate([("pdf_toolkit", "0009_pii_review_and_findings")])
-        migrated = Document.objects.get(pk=existing.pk)
+        # The model as of that migration: today's has columns from later ones.
+        migrated_model = executor.loader.project_state(
+            [("pdf_toolkit", "0009_pii_review_and_findings")]
+        ).apps.get_model("pdf_toolkit", "Document")
+        migrated = migrated_model.objects.get(pk=existing.pk)
         assert migrated.publish_status == PublishStatus.APPROVED
     finally:
         executor.loader.build_graph()

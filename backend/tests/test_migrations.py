@@ -126,7 +126,8 @@ def test_extraction_status_migration_preserves_data_and_rolls_back():
         Page = apps.get_model("pdf_toolkit", "Page")
         assert_migrated()
     finally:
-        migrate(LATEST)
+        # Leave the database as the other tests expect it, at the latest migration.
+        migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
 
 
 @pytest.mark.django_db(transaction=True)
@@ -150,4 +151,5 @@ def test_only_existing_readers_get_a_grace_period():
             else:
                 assert doc.extraction_started_at is None
     finally:
-        migrate(LATEST)
+        # Leave the database as the other tests expect it, at the latest migration.
+        migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())

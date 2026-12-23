@@ -211,6 +211,11 @@ def test_clean_text_squashes_spaces_and_blank_lines():
     assert clean_text("  Dated:   1 Dec \n\n\n  No.  12  \n") == "Dated: 1 Dec\nNo. 12"
 
 
+def test_clean_text_has_no_nul_characters():
+    """pypdf writes one for a glyph it can't map, and PostgreSQL can't store it."""
+    assert clean_text("संपक\x00 कर\x00।\nRoom\x0012") == "संपक कर ।\nRoom 12"
+
+
 def test_read_title_from_metadata():
     with (SAMPLES / "hostel-fee-spring-2027.pdf").open("rb") as f:
         assert read_title(f) == "Hostel and mess fee for the spring semester"

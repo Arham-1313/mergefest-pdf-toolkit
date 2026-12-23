@@ -206,6 +206,40 @@ body {
   cursor: pointer;
 }
 
+.demo-replaced,
+.demo-older {
+  margin: 0;
+  padding: 10px 16px;
+  border-bottom: 1px solid #d1d9e0;
+}
+
+.demo-replaced {
+  background: #fff8c5;
+}
+
+.demo-replaced .demo-link {
+  text-align: left;
+  text-decoration: underline;
+}
+
+.demo-older summary {
+  cursor: pointer;
+}
+
+.demo-older ul {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+
+.demo-replaced-tag {
+  align-self: flex-start;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #fff8c5;
+  color: #5c4300;
+  font-size: 12px;
+}
+
 .demo-back {
   display: none;
 }
@@ -245,8 +279,16 @@ body {
   }
 
   .demo-tables,
+  .demo-older,
+  .demo-replaced,
   .demo-card {
     border-color: #30363d;
+  }
+
+  .demo-replaced,
+  .demo-replaced-tag {
+    background: #3b2e00;
+    color: #f2e3a6;
   }
 
   .demo-card {
