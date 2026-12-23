@@ -12,9 +12,12 @@ vi.mock("../src/useDocument.js", () => ({ default: (url) => ({ pdf: url }) }));
 vi.mock("../src/usePageSizes.js", () => ({ default: () => sizes }));
 vi.mock("../src/PdfPage.jsx", () => ({ default: () => null }));
 vi.mock("../src/Toolbar.jsx", () => ({
-  default: ({ page, onNext, onPrevious, onZoomIn, onZoomOut }) => (
+  default: ({ page, onNext, onPrevious, onGoToPage, onZoomIn, onZoomOut }) => (
     <div>
       <span className="ptk-page-number">{page}</span>
+      <button id="go" onClick={() => onGoToPage(goTo)}>
+        Go
+      </button>
       <button id="next" onClick={onNext}>
         Next
       </button>
@@ -35,7 +38,7 @@ const sizes = Array.from({ length: 121 }, (_, i) =>
   i % 2 ? { width: 842, height: 595 } : { width: 595, height: 842 },
 );
 const onPageChange = vi.fn();
-let host, root, el, width, height, resize;
+let host, root, el, width, height, resize, goTo;
 
 function render(url, initialPage) {
   flushSync(() =>
@@ -96,6 +99,36 @@ describe("PdfViewer reading position", () => {
     scroll();
     expect(el.scrollTop).toBe(layout[2].top - 12);
     expect(onPageChange.mock.calls).toEqual([[7], [8], [7], [3]]);
+  });
+
+  // What an app gets from a URL: Number("2.5"), Number("abc"), the text itself.
+  it.each([
+    [2.5, 3],
+    [NaN, 1],
+    ["3", 3],
+    [Infinity, 1],
+    [-Infinity, 1],
+    ["abc", 1],
+    [null, 1],
+  ])("opens at a whole page when initialPage is %s", (initialPage, page) => {
+    render("other.pdf", initialPage);
+    scroll();
+    expect(el).not.toBeNull();
+    expect(el.scrollTop).toBe(layoutPages(sizes, 1)[page - 1].top - 12);
+    expect(host.querySelector(".ptk-page-number").textContent).toBe(String(page));
+  });
+
+  it.each([
+    [2.5, 3],
+    [NaN, 1],
+    ["3", 3],
+    [Infinity, 1],
+  ])("goes to a whole page when asked for page %s", (asked, page) => {
+    goTo = asked;
+    click("go");
+    expect(host.querySelector(".ptk-scroll")).not.toBeNull();
+    expect(el.scrollTop).toBe(layoutPages(sizes, 1)[page - 1].top - 12);
+    expect(onPageChange.mock.calls.at(-1)).toEqual([page]);
   });
 
   it("preserves the last page through five clicks each way without extra notifications", () => {
