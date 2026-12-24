@@ -1,9 +1,12 @@
 import sys
+from datetime import date
 from unittest.mock import Mock
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.core.files.base import ContentFile
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
+from django.utils import timezone
 
 from pdf_toolkit.extraction import index_document
 from pdf_toolkit.models import Document
@@ -278,3 +281,107 @@ def test_add_pdfs_skips_duplicates(db, tmp_path):
     call_command("add_pdfs", str(tmp_path), str(sub), str(sub / "library-rules.pdf"))
 
     assert Document.objects.count() == 1
+
+
+def _copies(folder, *names):
+    """Sample notices under the given names."""
+    samples = ["library-rules.pdf", "internship-registration-2027.pdf"]
+    for name, sample in zip(names, samples, strict=False):
+        (folder / name).write_bytes((SAMPLES / sample).read_bytes())
+
+
+def _day(document):
+    return document.uploaded_at.astimezone(ZoneInfo("Asia/Kolkata")).date()
+
+
+@pytest.mark.parametrize("zone", ["UTC", "America/Los_Angeles", "Pacific/Kiritimati"])
+def test_add_pdfs_uploaded_on_is_a_day_in_roorkee(db, settings, client, zone):
+    settings.TIME_ZONE = zone
+    call_command("add_pdfs", str(SAMPLES / "library-rules.pdf"), "--uploaded-on", "2025-07-14")
+
+    def found(day):
+        response = client.get("/api/pdf/search/", {"q": "library", "from": day, "to": day})
+        return len(response.json()["results"])
+
+    assert found("2025-07-14") == 1
+    assert found("2025-07-13") == 0
+    assert found("2025-07-15") == 0
+    assert _day(Document.objects.get()) == date(2025, 7, 14)
+
+
+@pytest.mark.parametrize(
+    "value, message",
+    [
+        ("14-07-2025", "isn't a date like"),
+        ("2025-02-30", "isn't a date like"),
+        ("20250714", "isn't a date like"),
+        ("", "isn't a date like"),
+        ("2999-01-01", "is in the future"),
+    ],
+)
+def test_add_pdfs_bad_uploaded_on_adds_nothing(db, value, message):
+    with pytest.raises(CommandError, match=message):
+        call_command("add_pdfs", str(SAMPLES / "library-rules.pdf"), "--uploaded-on", value)
+
+    assert Document.objects.count() == 0
+
+
+def test_add_pdfs_date_from_name(db, tmp_path, capsys):
+    _copies(tmp_path, "2025-07-14-hostel-fee.pdf", "2025-08-01-internship.pdf")
+
+    call_command("add_pdfs", str(tmp_path), "--date-from-name")
+
+    assert sorted(map(_day, Document.objects.all())) == [date(2025, 7, 14), date(2025, 8, 1)]
+
+
+@pytest.mark.parametrize(
+    "name, message",
+    [
+        ("hostel-fee.pdf", "doesn't start with a date"),
+        ("2025-13-01-hostel-fee.pdf", "isn't a date like"),
+        ("2999-01-01-hostel-fee.pdf", "is in the future"),
+    ],
+)
+def test_add_pdfs_date_from_name_skips_bad_names(db, tmp_path, capsys, name, message):
+    _copies(tmp_path, name, "2025-08-01-internship.pdf")
+
+    call_command("add_pdfs", str(tmp_path), "--date-from-name")
+
+    captured = capsys.readouterr()
+    assert f"{name}: skipped." in captured.err
+    assert message in captured.err
+    assert "Skipped 1 file." in captured.out
+    assert _day(Document.objects.get()) == date(2025, 8, 1)
+
+
+def test_add_pdfs_dry_run_shows_dates(db, tmp_path, capsys):
+    _copies(tmp_path, "2025-07-14-hostel-fee.pdf")
+
+    call_command("add_pdfs", str(tmp_path), "--dry-run", "--date-from-name")
+    call_command("add_pdfs", str(tmp_path), "--dry-run", "--uploaded-on", "2024-01-02")
+    call_command("add_pdfs", str(tmp_path), "--dry-run")
+
+    lines = [line for line in capsys.readouterr().out.splitlines() if "Would add:" in line]
+    assert lines[0].endswith("(uploaded on 2025-07-14)")
+    assert lines[1].endswith("(uploaded on 2024-01-02)")
+    assert lines[2].endswith("2025-07-14-hostel-fee.pdf")
+    assert Document.objects.count() == 0
+
+
+def test_add_pdfs_takes_only_one_date_option(db):
+    with pytest.raises(CommandError, match="not allowed with"):
+        call_command(
+            "add_pdfs",
+            str(SAMPLES / "library-rules.pdf"),
+            "--uploaded-on=2025-07-14",
+            "--date-from-name",
+        )
+
+
+def test_add_pdfs_without_date_options_uses_now(db, tmp_path):
+    _copies(tmp_path, "2025-07-14-hostel-fee.pdf")
+    before = timezone.now()
+
+    call_command("add_pdfs", str(tmp_path))
+
+    assert before <= Document.objects.get().uploaded_at <= timezone.now()
