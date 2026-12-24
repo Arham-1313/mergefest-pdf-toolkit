@@ -129,6 +129,11 @@
       ]
     },
     {
+      "file": "samples/late-registration-ligatures.pdf",
+      "pageCount": 1,
+      "tables": []
+    },
+    {
       "file": "backend/tests/tables/pdfs/academic-fee-spring-2027.pdf",
       "pageCount": 1,
       "tables": [

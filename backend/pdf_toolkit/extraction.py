@@ -18,6 +18,7 @@ from .models import Document, IndexedFile, Page, PiiFinding, PublishStatus, Tabl
 from .pii import scan_pdf_pages
 from .recovery import keep_alive, stuck_filter
 from .tables import extract_tables
+from .text import split_ligatures
 from .thumbnails import make_thumbnail
 from .versions import forget, update_versions
 
@@ -314,7 +315,7 @@ def extract_pages(fileobj):
 def clean_text(text):
     # pypdf writes NUL for a glyph it can't map, mostly in Hindi. PostgreSQL
     # can't store one in text, and it stood where a character was: a space.
-    text = unicodedata.normalize("NFC", text.replace("\x00", " "))
+    text = split_ligatures(unicodedata.normalize("NFC", text.replace("\x00", " ")))
     lines = (" ".join(line.split()) for line in text.splitlines())
     return "\n".join(line for line in lines if line)
 
@@ -451,10 +452,11 @@ def _store_tables(document, tables):
         if not found.certain:
             table.save()
             continue
-        table.heading = found.grid[: found.heading_rows]
+        grid = [[split_ligatures(cell) for cell in cells] for cells in found.grid]
+        table.heading = grid[: found.heading_rows]
         table.spans = found.spans
         table.save()
-        rows = zip(found.grid, found.row_pages, strict=True)
+        rows = zip(grid, found.row_pages, strict=True)
         TableRow.objects.bulk_create(
             TableRow(table=table, number=n, page=page, cells=cells, text="\n".join(cells))
             for n, (cells, page) in enumerate(list(rows)[found.heading_rows :], start=1)

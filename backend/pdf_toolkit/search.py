@@ -13,6 +13,7 @@ from django.db.models.functions import Coalesce, Replace
 
 from . import registry
 from .models import Document, IndexedFile, Page, PublishStatus, TableRow
+from .text import split_ligatures
 from .versions import not_superseded, shown_versions, superseded
 
 PUBLISHED_STATUSES = (
@@ -77,7 +78,7 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None, inclu
     `user` is who's searching, for registrations with visible_to. Documents
     replaced by a newer published version are left out, unless `include_replaced`.
     """
-    query = unicodedata.normalize("NFC", " ".join(query.split()))
+    query = split_ligatures(unicodedata.normalize("NFC", " ".join(query.split())))
     words = _different_words(query)
     if len(query) < MIN_QUERY_LENGTH:
         return []
@@ -140,7 +141,7 @@ def replaced_matches(query, date_from=None, date_to=None):
     """How many replaced documents match the query when the version shown in
     their place doesn't, so that leaving them out of the results isn't silent.
     Counts at most MAX_REPLACED. Matches as search_pages does."""
-    query = unicodedata.normalize("NFC", " ".join(query.split()))
+    query = split_ligatures(unicodedata.normalize("NFC", " ".join(query.split())))
     words = _different_words(query)
     if len(query) < MIN_QUERY_LENGTH:
         return 0
@@ -217,7 +218,7 @@ def search_table_rows(query, limit=20, date_from=None, date_to=None, include_rep
     """Find table rows with a cell that contains the query, newest documents
     first, with the same dates as search_pages. Tables we aren't sure about
     are never searched, nor are replaced documents unless `include_replaced`."""
-    query = " ".join(query.split())
+    query = split_ligatures(" ".join(query.split()))
     if len(query) < MIN_QUERY_LENGTH:
         return []
 
