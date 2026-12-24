@@ -386,6 +386,22 @@ describe("PdfViewer with fillable", () => {
     expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("href", "/xfa.pdf");
     expect(document.querySelector(".ptk-fields")).toBeNull();
   });
+
+  // In a viewer 560px wide, where a plain toolbar fits with its labels, Fill
+  // in's label doesn't, so Fill in and Download are icons with their names.
+  it("shows Fill in and Download as icons sooner than a plain toolbar would", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(560);
+    const { unmount } = render(<PdfViewer url="/form.pdf" title="Hostel form" />);
+    await screen.findByText("Hostel form");
+    expect(document.querySelector(".ptk-toolbar")).not.toHaveClass("ptk-toolbar-compact");
+    unmount();
+
+    render(<PdfViewer url="/form.pdf" title="Hostel form" fillable />);
+    const fillIn = await screen.findByRole("button", { name: "Fill in" });
+    expect(document.querySelector(".ptk-toolbar")).toHaveClass("ptk-toolbar-compact");
+    expect(fillIn).toHaveTextContent("");
+    expect(screen.getByRole("button", { name: "Download" })).toHaveTextContent("");
+  });
 });
 
 // The page's layer for added text and ticks, which takes clicks in Fill in mode.

@@ -196,6 +196,19 @@
   }
 }
 
+/* "Dim pages" when it's on: the moon is filled in and the button turns
+   dark-on-light the other way round, so it isn't told by colour alone. */
+.ptk-button.ptk-dim[aria-pressed="true"],
+.ptk-button.ptk-dim[aria-pressed="true"]:hover {
+  border-color: var(--ptk-text);
+  background: var(--ptk-text);
+  color: var(--ptk-toolbar-background);
+}
+
+.ptk-dim[aria-pressed="true"] .ptk-icon {
+  fill: currentColor;
+}
+
 .ptk-page-number,
 .ptk-zoom {
   min-width: 56px;
@@ -308,17 +321,6 @@
   }
 }
 
-@container ptk-viewer (max-width: 340px) {
-  .ptk-toolbar {
-    flex-wrap: wrap;
-    justify-content: flex-start;
-  }
-
-  .ptk-spacer {
-    display: none;
-  }
-}
-
 @container ptk-viewer (max-width: 380px) {
   .ptk-toolbar {
     gap: 1px;
@@ -329,10 +331,11 @@
     gap: 1px;
   }
 
+  /* Keep the buttons 40px tall; widths tighten further below 340px. */
   .ptk-button {
-    flex-basis: 40px;
-    min-width: 40px;
-    width: 40px;
+    flex-basis: 36px;
+    min-width: 36px;
+    width: 36px;
     height: 40px;
   }
 
@@ -355,11 +358,41 @@
     flex: 0 0 max-content;
     min-width: max-content;
     width: max-content;
-    min-width: 40px;
+    min-width: 36px;
     height: 40px;
     gap: 2px;
     padding: 0 4px;
     font-size: 11px;
+  }
+}
+
+@container ptk-viewer (max-width: 340px) {
+  /* No title to take up the space that's left, so it goes after the controls. */
+  .ptk-toolbar {
+    justify-content: flex-start;
+    gap: 0;
+    padding: 3px;
+  }
+
+  .ptk-toolbar-group {
+    gap: 0;
+  }
+
+  .ptk-spacer {
+    display: none;
+  }
+
+  /* Only a letter of it would fit, and the viewer is still labelled with it. */
+  .ptk-title {
+    display: none;
+  }
+
+  .ptk-toolbar-compact .ptk-download {
+    margin-left: 0;
+    min-width: 36px;
+    width: 36px;
+    flex-basis: 36px;
+    padding: 0;
   }
 }
 
@@ -449,6 +482,100 @@
 .ptk-page:focus-visible {
   outline: 2px solid var(--ptk-focus, #0969da);
   outline-offset: -2px;
+}
+
+/* "Dim pages" (see dimColors.js). The page canvases are dimmed by a filter,
+   and everything drawn on top of a page gets colours that show up on it.
+   --ptk-page-background must match DIM_PAGE_COLORS.background, so pages that
+   aren't drawn yet are the same colour. The colours are checked for contrast
+   in test/dimPages.test.jsx. */
+.ptk-viewer[data-dim-pages] {
+  --ptk-page-background: #181818;
+  --ptk-dim-text: #e6e6e6;
+  --ptk-dim-focus: #58a6ff;
+  --ptk-dim-added: #3fb950;
+  --ptk-dim-added-fill: rgba(63, 185, 80, 0.2);
+  --ptk-dim-removed: #f85149;
+  --ptk-dim-removed-fill: rgba(248, 81, 73, 0.2);
+  --ptk-dim-changed: #d29922;
+  --ptk-dim-changed-fill: rgba(210, 153, 34, 0.2);
+  --ptk-dim-label-text: #0d1117;
+}
+
+/* The page as drawn, and its sharp slice when zoomed in. A page with photos,
+   logos or highlights sets --ptk-dim-filter to a filter of its own that
+   leaves them as they are (see PdfPage.jsx). */
+.ptk-viewer[data-dim-pages] .ptk-page > canvas {
+  filter: var(--ptk-dim-filter);
+}
+
+/* Out of sight, so the filter it holds still works in every browser. */
+.ptk-dim-filter {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* The selected text is see-through, so the light text drawn underneath shows
+   through it. A pale tint keeps that text readable and the selection visible.
+   Written out rather than a variable: ::selection doesn't get variables from
+   the page in every browser. */
+.ptk-viewer[data-dim-pages] .ptk-page .textLayer ::selection {
+  background: rgba(230, 240, 255, 0.37);
+}
+
+.ptk-viewer[data-dim-pages] .ptk-page:focus-visible,
+.ptk-viewer[data-dim-pages] .ptk-page .ptk-button:focus-visible,
+.ptk-viewer[data-dim-pages] .ptk-highlight[data-active="true"] {
+  outline-color: var(--ptk-dim-focus);
+}
+
+.ptk-viewer[data-dim-pages] .ptk-page-error {
+  color: var(--ptk-dim-text);
+}
+
+.ptk-viewer[data-dim-pages] .ptk-highlight-added {
+  background: var(--ptk-dim-added-fill);
+  border-color: var(--ptk-dim-added);
+}
+
+.ptk-viewer[data-dim-pages] .ptk-highlight-removed {
+  background: var(--ptk-dim-removed-fill);
+  border-color: var(--ptk-dim-removed);
+}
+
+.ptk-viewer[data-dim-pages] .ptk-highlight-changed {
+  background: var(--ptk-dim-changed-fill);
+  border-color: var(--ptk-dim-changed);
+}
+
+.ptk-viewer[data-dim-pages] .ptk-highlight[data-active="true"]::after {
+  color: var(--ptk-dim-label-text);
+}
+
+.ptk-viewer[data-dim-pages] .ptk-highlight-added[data-active="true"]::after {
+  background: var(--ptk-dim-added);
+}
+
+.ptk-viewer[data-dim-pages] .ptk-highlight-removed[data-active="true"]::after {
+  background: var(--ptk-dim-removed);
+}
+
+.ptk-viewer[data-dim-pages] .ptk-highlight-changed[data-active="true"]::after {
+  background: var(--ptk-dim-changed);
+}
+
+/* Printing the web page prints the pages as they are: dimming is only on
+   screen. */
+@media print {
+  .ptk-viewer[data-dim-pages] {
+    --ptk-page-background: #ffffff;
+  }
+
+  .ptk-viewer[data-dim-pages] .ptk-page > canvas {
+    filter: none;
+  }
 }
 
 /* "Go to page N" on a page whose text isn't loaded yet. Above a fillable
@@ -645,6 +772,22 @@
   cursor: grab;
 }
 
+/* On a dimmed page, added text and ticks are light like the page's own text,
+   and their box and focus outline use the dimmed focus colour. Only on
+   screen: the downloaded copy draws them black (see forms/save.js). */
+.ptk-viewer[data-dim-pages] .ptk-added {
+  color: var(--ptk-dim-text);
+}
+
+.ptk-viewer[data-dim-pages] .ptk-added-input {
+  border-color: var(--ptk-dim-focus);
+}
+
+.ptk-viewer[data-dim-pages] .ptk-added-input:focus,
+.ptk-viewer[data-dim-pages] .ptk-added-mark:focus-visible {
+  outline: 2px solid var(--ptk-dim-focus);
+}
+
 /* On: a thicker border in the viewer's accent colour. */
 .ptk-fillbar [aria-pressed="true"],
 .ptk-fill-toggle[aria-pressed="true"] {
@@ -663,23 +806,50 @@
   white-space: nowrap;
 }
 
-/* A fillable viewer's toolbar has one more button, Fill in, next to Fit page.
-   On phones its buttons are narrower (32px, still 40px tall), and so are the
-   page box and the toolbar's edges, so Download fits, with room to spare for a wider font
-   than ours, instead of being scrolled out of sight. The title takes what's
-   left and is the first thing to shrink; on the narrowest phones there's no
-   room for it (it would show as one letter), so it's left out. */
+/* On phones the toolbar's buttons stay 36px wide (and 40px tall), and a
+   fillable viewer's page box and edges are narrower too, so Download fits,
+   with room to spare for a wider font than ours, instead of being scrolled
+   out of sight. Where even that's too wide, Previous and Next are left out:
+   the page box still goes to any page. Without Fill in they fit from 375px,
+   with it from 441px. The title takes what's left and is the first thing to
+   shrink; on the narrowest phones there's no room for it (it would show as
+   one letter), so it's left out. */
 @container ptk-viewer (max-width: 340px) {
   .ptk-toolbar-fillable .ptk-title {
     display: none;
   }
 }
 
-@container ptk-viewer (max-width: 420px) {
-  .ptk-toolbar-fillable .ptk-button {
-    flex-basis: 32px;
-    width: 32px;
-    min-width: 32px;
+@container ptk-viewer (max-width: 460px) {
+  .ptk-toolbar-compact .ptk-button {
+    flex-basis: 36px;
+    width: 36px;
+    min-width: 36px;
+  }
+}
+
+@container ptk-viewer (max-width: 440px) {
+  .ptk-toolbar-fillable .ptk-page-controls > .ptk-button {
+    display: none;
+  }
+}
+
+@container ptk-viewer (max-width: 374px) {
+  .ptk-page-controls > .ptk-button {
+    display: none;
+  }
+}
+
+/* Just wide enough for Previous and Next without Fill in: the edges and the
+   gap before Download tighten as a fillable toolbar's do, which leaves room
+   for a wider font than ours. */
+@container ptk-viewer (min-width: 375px) and (max-width: 390px) {
+  .ptk-toolbar-compact:not(.ptk-toolbar-fillable) {
+    padding-inline: 2px;
+  }
+
+  .ptk-toolbar-compact:not(.ptk-toolbar-fillable) .ptk-download {
+    margin-left: 0;
   }
 }
 

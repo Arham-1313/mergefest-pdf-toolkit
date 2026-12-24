@@ -1,13 +1,46 @@
 import React, { memo, useCallback, useEffect, useRef, useState } from "react";
 
+import DimFilter from "./DimFilter.jsx";
 import { cappedPixelRatio } from "./layout.js";
 import { renderTextLayer } from "./pdfjs.js";
+import { pagePictures } from "./pictures.js";
 import { applyReadingOrder, applyTaggedOrder, readingOrder, taggedStructure } from "./structure.js";
 
 function releaseCanvas(canvas) {
   if (!canvas) return;
   canvas.width = 0;
   canvas.height = 0;
+}
+
+// PDF.js's cancel() finishes off a drawing even when it's already done, so a
+// render that has finished is never cancelled.
+function render(page, options) {
+  const task = page.render(options);
+  let settled = false;
+  const settle = () => {
+    settled = true;
+  };
+  task.promise.then(settle, settle);
+  return {
+    promise: task.promise,
+    cancel() {
+      if (!settled) task.cancel();
+    },
+  };
+}
+
+// The sharp slice drawn when zoomed in is a canvas of its own, so it gets the
+// pictures in fractions of the slice instead of the page.
+function picturesInTile(pictures, tile, width, height) {
+  return pictures
+    .map((p) => ({
+      ...p,
+      left: (p.left * width - tile.left) / tile.width,
+      top: (p.top * height - tile.top) / tile.height,
+      width: (p.width * width) / tile.width,
+      height: (p.height * height) / tile.height,
+    }))
+    .filter((p) => p.left < 1 && p.top < 1 && p.left + p.width > 0 && p.top + p.height > 0);
 }
 
 function PdfPage({
@@ -35,6 +68,12 @@ function PdfPage({
   onDrawn,
   onError,
   decorative = false,
+  // "Dim pages": viewer.css dims the canvas with the viewer's filter. A page
+  // with photos, logos or highlights (pictures.js) gets a filter of its own,
+  // `${filterId}-page-N`, that leaves them as they are. Nothing is drawn
+  // again: the canvas and the PDF stay as they are.
+  dimmed = false,
+  filterId = "ptk-dim-pages",
   // With a fillable viewer: the form, which shows the page's fields and the
   // text and ticks added to it (see forms/PageLayer.jsx).
   form,
@@ -48,6 +87,12 @@ function PdfPage({
   const tileDrawnAt = useRef(null);
   const textBuiltAt = useRef(null);
   const [failed, setFailed] = useState(false);
+  // PDF.js knows where the page's images are once it has been drawn: the
+  // document this page was last drawn from.
+  const [drawnFrom, setDrawnFrom] = useState(null);
+  // The parts of the page left undimmed (null until known), and their document.
+  const [found, setFound] = useState(null);
+  const pictures = found && found.pdf === pdf ? found.pictures : null;
   // Whether the page has any text: null until its text layer has been built.
   const [hasText, setHasText] = useState(null);
   // With a fillable form: the check box and radio button drawings the page
@@ -95,13 +140,20 @@ function PdfPage({
         drawnAt.current = null;
         canvas.width = Math.floor(viewport.width);
         canvas.height = Math.floor(viewport.height);
-        task = page.render(
-          form ? { canvas, viewport, ...form.drawOptions(fieldCanvases) } : { canvas, viewport },
-        );
+        // PDF.js notes where images go, the first time only, for "Dim pages".
+        task = render(page, {
+          canvas,
+          viewport,
+          ...(form ? form.drawOptions(fieldCanvases) : {}),
+          ...(!decorative ? { recordImages: true } : {}),
+        });
         return task.promise.then(() => {
           drawnAt.current = drawKey;
           refreshFields.current?.();
-          if (!cancelled) onDrawn?.();
+          if (!cancelled) {
+            if (!decorative) setDrawnFrom(pdf);
+            onDrawn?.();
+          }
         });
       })
       .catch((error) => {
@@ -115,7 +167,19 @@ function PdfPage({
       cancelled = true;
       if (task) task.cancel();
     };
-  }, [pdf, number, scale, visible, baseRatio, onDrawn, onError, form, fieldCanvases, redraws]);
+  }, [
+    pdf,
+    number,
+    scale,
+    visible,
+    baseRatio,
+    decorative,
+    onDrawn,
+    onError,
+    form,
+    fieldCanvases,
+    redraws,
+  ]);
 
   useEffect(() => {
     const tileCanvas = tileCanvasRef.current;
@@ -147,11 +211,12 @@ function PdfPage({
         const transform = [1, 0, 0, 1, -tile.left * tileRatio || 0, -tile.top * tileRatio || 0];
         // The tile's own check box drawings are thrown away: the fields
         // show the ones from the page canvas.
-        task = page.render(
-          form
-            ? { canvas, viewport, transform, ...form.drawOptions(new Map()) }
-            : { canvas, viewport, transform },
-        );
+        task = render(page, {
+          canvas,
+          viewport,
+          transform,
+          ...(form ? form.drawOptions(new Map()) : {}),
+        });
         return task.promise.then(() => {
           tileDrawnAt.current = tileKey;
           if (!cancelled) canvas.style.visibility = "visible";
@@ -168,6 +233,36 @@ function PdfPage({
       if (task) task.cancel();
     };
   }, [pdf, number, scale, visible, overCap, ratio, tile, form]);
+
+  // Once the page is drawn and dimmed, find its photos, logos and highlights.
+  const wantPictures = dimmed && !decorative && drawnFrom === pdf && pictures === null;
+  useEffect(() => {
+    if (!wantPictures) return undefined;
+    let cancelled = false;
+    pdf
+      .getPage(number)
+      .then(async (page) => {
+        const annotations = page.getAnnotations
+          ? await page.getAnnotations({ intent: "display" }).catch(() => [])
+          : [];
+        if (cancelled) return;
+        setFound({
+          pdf,
+          pictures: pagePictures({
+            imageCoordinates: page.imageCoordinates,
+            annotations,
+            viewport: page.getViewport({ scale: 1 }),
+          }),
+        });
+      })
+      .catch(() => {
+        // Without them, the whole page is dimmed.
+        if (!cancelled) setFound({ pdf, pictures: [] });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [wantPictures, pdf, number]);
 
   useEffect(() => {
     if (decorative) return undefined;
@@ -235,6 +330,14 @@ function PdfPage({
     );
   }
 
+  // Only a page on screen with pictures needs a filter of its own.
+  const ownFilter = dimmed && visible && pictures?.length > 0;
+  const pageFilterId = `${filterId}-page-${number}`;
+  const tilePictures =
+    ownFilter && overCap && tile ? picturesInTile(pictures, tile, width, height) : [];
+  // Without a filter of its own, a canvas gets the viewer's (see viewer.css).
+  const filterStyle = (id, own) => (own ? { "--ptk-dim-filter": `url(#${id})` } : null);
+
   const total = pageCount ? ` of ${pageCount}` : "";
   const label = textVisible ? `Page ${number}${total}` : `Page ${number}${total}, not loaded`;
   // The canvas is only a picture of the text in the text layer. Screen readers
@@ -259,7 +362,11 @@ function PdfPage({
         if (onFocusPage && !event.target.classList.contains("ptk-goto")) onFocusPage(number);
       }}
     >
-      <canvas ref={canvasRef} style={{ width, height }} {...canvasLabel} />
+      <canvas
+        ref={canvasRef}
+        style={{ width, height, ...filterStyle(pageFilterId, ownFilter) }}
+        {...canvasLabel}
+      />
       {overCap && tile && (
         <canvas
           ref={tileCanvasRef}
@@ -272,9 +379,12 @@ function PdfPage({
             width: tile.width,
             height: tile.height,
             pointerEvents: "none",
+            ...filterStyle(`${pageFilterId}-tile`, tilePictures.length > 0),
           }}
         />
       )}
+      {ownFilter && <DimFilter id={pageFilterId} pictures={pictures} />}
+      {tilePictures.length > 0 && <DimFilter id={`${pageFilterId}-tile`} pictures={tilePictures} />}
       <div ref={textLayerRef} className="textLayer" />
       {!textVisible && placeholder === "button" && (
         <button

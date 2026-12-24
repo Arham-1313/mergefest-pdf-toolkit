@@ -19,6 +19,8 @@ import {
   zoomStep,
   wholePage,
 } from "./layout.js";
+import DimFilter from "./DimFilter.jsx";
+import { saveDimPages, useDimPagesChoice, useThemeIsDark } from "./dimPages.js";
 import PdfPage from "./PdfPage.jsx";
 import Toolbar from "./Toolbar.jsx";
 import useDocument, { isMissingWorkerError, MISSING_WORKER_MESSAGE } from "./useDocument.js";
@@ -31,10 +33,12 @@ import usePageSizes from "./usePageSizes.js";
 const FALLBACK_VIEW_WIDTH = 800;
 const FALLBACK_VIEW_HEIGHT = 800;
 // Below these viewer widths the toolbar drops the zoom percentage and shows
-// Download as an icon. The full toolbar needs about 380px, and a title needs
-// room on top of that to be readable.
-const COMPACT_BELOW = 400;
+// Download as an icon. The full toolbar needs about 475px, and a title needs
+// room on top of that to be readable. A fillable viewer's toolbar also has
+// Fill in, which needs about 85px more with its label.
+const COMPACT_BELOW = 480;
 const COMPACT_WITH_TITLE_BELOW = 520;
+const FILL_IN_LABEL_WIDTH = 90;
 // Text layers are built for this many pages either side of the ones on
 // screen. Text is cheap next to a canvas, and it lets a screen reader read on
 // past the pages that are drawn.
@@ -50,6 +54,8 @@ export function textWindow(nearby, pageCount, focused) {
     focused,
   };
 }
+
+let nextFilterId = 0;
 
 const pagesLabel = (count) => `${count} ${count === 1 ? "page" : "pages"}`;
 
@@ -97,6 +103,9 @@ function Viewer({
   highlights = [],
   onPageChange,
   theme = "auto",
+  // Whether pages start dimmed. Unset, they're dimmed when the theme is dark.
+  // Once the reader uses the toolbar button, their choice is kept instead.
+  dimPages,
   className,
   style,
   regionLabel = "Pages",
@@ -121,7 +130,10 @@ function Viewer({
   // put the viewer in a narrow column on a wide screen.
   const viewer = useElementSize(viewerRef);
   const compact =
-    viewer.width > 0 && viewer.width < (shownTitle ? COMPACT_WITH_TITLE_BELOW : COMPACT_BELOW);
+    viewer.width > 0 &&
+    viewer.width <
+      (shownTitle ? COMPACT_WITH_TITLE_BELOW : COMPACT_BELOW) +
+        (fillableForm ? FILL_IN_LABEL_WIDTH : 0);
 
   const [zoom, setZoom] = useState(null);
   const [scroll, setScroll] = useState({ scrollTop: 0, scrollLeft: 0 });
@@ -147,6 +159,12 @@ function Viewer({
     (text) => setAnnouncement((previous) => ({ text, count: previous.count + 1 })),
     [],
   );
+
+  const themeIsDark = useThemeIsDark(theme);
+  const readerDims = useDimPagesChoice();
+  const dimmed = readerDims ?? (typeof dimPages === "boolean" ? dimPages : themeIsDark);
+  // useId needs React 18, and the viewer still supports 16.8.
+  const [filterId] = useState(() => `ptk-dim-pages-${(nextFilterId += 1)}`);
 
   const [fullscreen, setFullscreen] = useState(false);
   const canFullscreen = typeof document !== "undefined" && Boolean(document.fullscreenEnabled);
@@ -689,6 +707,8 @@ function Viewer({
               onFocusPage={setFocusedPage}
               tile={tile}
               highlights={highlights.filter((h) => h.page === i + 1)}
+              dimmed={dimmed}
+              filterId={filterId}
               style={{ marginBottom: PAGE_GAP }}
               form={fillableForm}
             />
@@ -702,9 +722,9 @@ function Viewer({
     <div
       ref={viewerRef}
       className={className ? `ptk-viewer ${className}` : "ptk-viewer"}
-
       data-theme={theme}
-      style={style}
+      data-dim-pages={dimmed ? "true" : undefined}
+      style={dimmed ? { ...style, "--ptk-dim-filter": `url(#${filterId})` } : style}
       role={shownTitle ? "region" : undefined}
       aria-label={shownTitle || undefined}
     >
@@ -728,6 +748,8 @@ function Viewer({
         onZoomOut={() => handleZoom(zoomOut(activeScale))}
         onFitPage={handleFitPage}
         onToggleFullscreen={toggleFullscreen}
+        dimmed={dimmed}
+        onToggleDim={() => saveDimPages(!dimmed)}
       />
       {form && <form.Bar />}
       {formError && (
@@ -756,6 +778,7 @@ function Viewer({
       >
         {content}
       </div>
+      {dimmed && <DimFilter id={filterId} />}
       {fillableForm && <fillableForm.Footer />}
       <div className="ptk-visually-hidden" role="status">
         {announcement.text}

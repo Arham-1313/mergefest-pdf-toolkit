@@ -100,6 +100,8 @@ export default function Toolbar({
   onZoomOut,
   onFitPage,
   onToggleFullscreen,
+  dimmed = false,
+  onToggleDim,
 }) {
   const ready = pageCount > 0;
   const downloadName = sanitizeFileName(fileName);
@@ -192,6 +194,22 @@ export default function Toolbar({
           </svg>
         </button>
       </div>
+
+      {onToggleDim && (
+        // A toggle keeps its name; aria-pressed says whether it's on.
+        <button
+          type="button"
+          className="ptk-button ptk-dim"
+          onClick={onToggleDim}
+          aria-pressed={dimmed ? "true" : "false"}
+          aria-label="Dim pages"
+          title="Dim pages"
+        >
+          <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+        </button>
+      )}
 
       {canFullscreen && (
         <button
