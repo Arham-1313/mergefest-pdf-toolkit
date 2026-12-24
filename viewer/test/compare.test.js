@@ -327,6 +327,34 @@ describe("hyphenated line breaks", () => {
   });
 });
 
+it.each([30, 400, 800])("keeps changes to page references at y=%i", (y) => {
+  const notice = (n) =>
+    makeTokens(`Please sign Page ${n} before submission`).map((t) => ({ ...t, y }));
+  expect(diffTokens(notice(2), notice(3))).toMatchObject({ status: "ok", summary: { changed: 1 } });
+});
+it("still removes standalone page counters", () => {
+  for (const text of ["Page 2", "Page 3 of 5"])
+    expect(filterRepeatedHeadersFooters(makeTokens(text).map((t) => ({ ...t, y: 800 })))).toEqual(
+      [],
+    );
+});
+it.each([
+  (n, total) => `IIT Roorkee - Page ${n} of ${total}`,
+  (n, total) => `Page ${n} of ${total} | IIT Roorkee`,
+  (n, total) => `(Page ${n} of ${total})`,
+])("ignores repeated page number footers when the page count differs (%#)", (footer) => {
+  const words = "the final examination starts on Monday in the main lecture hall today".split(" ");
+  const notice = (total) => {
+    const size = words.length / total;
+    return Array.from({ length: total }, (_, i) => [
+      ...makeTokens(words.slice(i * size, (i + 1) * size).join(" "), i + 1),
+      ...makeTokens(footer(i + 1, total), i + 1).map((t) => ({ ...t, y: 800 })),
+    ]).flat();
+  };
+  expect(diffTokens(notice(1), notice(2)).changes).toEqual([]);
+  expect(diffTokens(notice(2), notice(3)).changes).toEqual([]);
+});
+
 it("compares identical Hindi notices and detects a changed exam day", () => {
   const notice = "अंतिम परीक्षा सोमवार को मुख्य भवन में होगी।";
   const original = makeTokens(notice);

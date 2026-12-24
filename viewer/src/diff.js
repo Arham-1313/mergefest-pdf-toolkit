@@ -134,31 +134,21 @@ function normalizeHyphenatedTokens(tokens) {
 
   return normalized;
 }
-const INLINE_PAGE_NUM_RE = /\bpage\s+\d+(?:\s+of\s+\d+)?\b/gi;
+// Page numbers change from page to page, so they are ignored when looking for repeated lines.
+function repeatKey(text) {
+  return text
+    .replace(/\bpage\s+\d+(?:\s+of\s+\d+)?\b/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 function normalizeMarginLine(text) {
-  return text.replace(INLINE_PAGE_NUM_RE, "").replace(/\s+/g, " ").trim();
+  const line = text.replace(/\s+/g, " ").trim();
+  // A page reference within an instruction is part of the document.
+  return line.replace(/(^|[.!?।|] )page \d+(?: of \d+)?$/i, "$1").trim();
 }
 
-function dropInlinePageNumberTokens(lineTokens, dropSet) {
-  const words = lineTokens.map((t) => t.text);
-  for (let i = 0; i < words.length; i += 1) {
-    if (!/^page$/i.test(words[i])) continue;
-    if (i + 1 < words.length && /^\d+$/.test(words[i + 1])) {
-      dropSet.add(lineTokens[i]);
-      dropSet.add(lineTokens[i + 1]);
-      if (i + 3 < words.length && /^of$/i.test(words[i + 2]) && /^\d+$/.test(words[i + 3])) {
-        dropSet.add(lineTokens[i + 2]);
-        dropSet.add(lineTokens[i + 3]);
-        i += 3;
-      } else {
-        i += 1;
-      }
-    }
-  }
-}
-
-// Remove repeated top/bottom margin headers/footers and inline "Page X of Y" counters.
+// Remove repeated margin lines and standalone page counters.
 // Passing extraRepeatedLines lets a 1-page document drop headers/footers that repeat
 // in the 2-page version of the same notice.
 export function filterRepeatedHeadersFooters(tokens, extraRepeatedLines = null) {
@@ -182,24 +172,24 @@ export function filterRepeatedHeadersFooters(tokens, extraRepeatedLines = null) 
       .join(" ")
       .trim();
     const normText = normalizeMarginLine(rawText);
-    if (normText) {
-      const pages = textPageCount.get(normText) || new Set();
+    const key = repeatKey(rawText);
+    if (key) {
+      const pages = textPageCount.get(key) || new Set();
       pages.add(lineTokens[0].page);
-      textPageCount.set(normText, pages);
+      textPageCount.set(key, pages);
     }
-    lines.push({ normText, lineTokens });
+    lines.push({ key, normText, lineTokens, rawText });
   }
 
   const dropSet = new Set();
-  for (const { normText, lineTokens } of lines) {
+  for (const { key, normText, lineTokens, rawText } of lines) {
     const isPageNumberOnly = normText === "";
-    const repeatsAcrossPages = normText ? (textPageCount.get(normText)?.size || 0) >= 2 : false;
-    const repeatsInOther =
-      normText && extraRepeatedLines ? extraRepeatedLines.has(normText) : false;
+    const repeatsAcrossPages = key ? (textPageCount.get(key)?.size || 0) >= 2 : false;
+    const repeatsInOther = key && extraRepeatedLines ? extraRepeatedLines.has(key) : false;
     if (isPageNumberOnly || repeatsAcrossPages || repeatsInOther) {
       for (const t of lineTokens) dropSet.add(t);
-    } else {
-      dropInlinePageNumberTokens(lineTokens, dropSet);
+    } else if (normText !== rawText) {
+      for (const t of lineTokens.slice(normText.split(" ").length)) dropSet.add(t);
     }
   }
 
@@ -217,7 +207,7 @@ function collectRepeatedMarginLines(tokens) {
   }
   const textPages = new Map();
   for (const lineTokens of lineMap.values()) {
-    const text = normalizeMarginLine(lineTokens.map((t) => t.text).join(" "));
+    const text = repeatKey(lineTokens.map((t) => t.text).join(" "));
     if (!text) continue;
     const pages = textPages.get(text) || new Set();
     pages.add(lineTokens[0].page);
