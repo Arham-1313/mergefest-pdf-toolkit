@@ -202,3 +202,39 @@ it("hides decorative thumbnails from screen readers", () => {
   expect(thumbnail).not.toHaveAttribute("aria-label");
   expect(screen.queryByRole("img")).toBeNull();
 });
+it.each([false, true])("does not load links in thumbnails (decorative=%s)", async (decorative) => {
+  const pdf = fakePdf([
+    {
+      width: 595,
+      height: 842,
+      annotations: [
+        {
+          id: "website",
+          subtype: "Link",
+          rect: [10, 700, 110, 720],
+          url: "https://example.com/",
+        },
+        {
+          id: "internal",
+          subtype: "Link",
+          rect: [10, 650, 110, 670],
+          dest: [0, { name: "Fit" }],
+        },
+      ],
+    },
+  ]);
+
+  loadDocument.mockImplementation(() => loadingTask(pdf));
+
+  const { container } = render(
+    <button type="button">
+      <PdfThumbnail url="/notice.pdf" width={100} decorative={decorative} />
+    </button>,
+  );
+
+  await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
+
+  expect(pdf.pages[0].getAnnotations).not.toHaveBeenCalled();
+  expect(container.querySelector("a")).toBeNull();
+  expect(container.querySelector(".ptk-link-layer")).toBeNull();
+});

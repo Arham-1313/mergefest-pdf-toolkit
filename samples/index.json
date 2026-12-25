@@ -7,18 +7,18 @@
     "id": 1
   },
   {
-    "file": "hostel-fee-spring-2027.pdf",
-    "title": "Hostel and mess fee for the spring semester",
-    "date": "2026-12-01",
-    "pageCount": 1,
-    "id": 2
-  },
-  {
     "file": "internship-registration-2027.pdf",
     "title": "Registration for the summer internship season 2027",
     "date": "2026-12-03",
     "pageCount": 1,
     "id": 3
+  },
+  {
+    "file": "hostel-fee-spring-2027.pdf",
+    "title": "Hostel and mess fee for the spring semester",
+    "date": "2026-12-01",
+    "pageCount": 1,
+    "id": 2
   },
   {
     "file": "library-rules.pdf",
@@ -77,6 +77,13 @@
     "date": "2026-12-07",
     "pageCount": 1,
     "id": 11
+  },
+  {
+    "file": "workshop-links.pdf",
+    "title": "Workshop registration notice",
+    "date": "2026-12-23",
+    "pageCount": 2,
+    "id":13
   },
   {
     "file": "late-registration-ligatures.pdf",

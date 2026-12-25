@@ -1546,6 +1546,48 @@ def make_compare_pairs():
     print(f"Generated {len(pairs)} comparison pairs in {compare_dir}")
 
 
+def linked_notice():
+    pdf = Notice("Academic Affairs Office")
+    pdf.add_page()
+    pdf.ref_line("AAO/2026/REG/15", "23 December 2026")
+    pdf.heading("Workshop registration notice")
+
+    pdf.set_font("Helvetica", "", 11)
+
+    pdf.cell(
+        0, 10, "Visit the registration website",
+        link="https://example.com",
+        new_x="LMARGIN", new_y="NEXT"
+    )
+
+    destination = pdf.add_link()
+
+    pdf.cell(
+        0, 10, "See Annexure II",
+        link=destination,
+        new_x="LMARGIN", new_y="NEXT"
+    )
+
+    pdf.cell(
+        0, 10, "Unsafe link test",
+        link="javascript:void(0)",
+        new_x="LMARGIN", new_y="NEXT"
+    )
+
+    pdf.add_page()
+    pdf.set_y(100)
+    pdf.set_link(destination, page=2, y=100)
+    pdf.heading("Annexure II")
+    pdf.para("Workshop registration instructions.")
+
+    return save(
+        pdf,
+        "workshop-links.pdf",
+        "Workshop registration notice",
+        "2026-12-23",
+        labelled=False,
+    )
+
 def main():
     OUT.mkdir(exist_ok=True)
     TABLE_PDFS.mkdir(parents=True, exist_ok=True)
@@ -1562,6 +1604,7 @@ def main():
         scanned_bilingual_notice(),
         locked_notice(),
         ligature_notice(),
+        linked_notice()
     ]
     for i, notice in enumerate(notices, start=1):
         notice["id"] = i

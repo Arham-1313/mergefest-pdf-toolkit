@@ -50,6 +50,229 @@ beforeEach(() => {
 });
 
 describe("PdfViewer", () => {
+  describe("PDF links", () => {
+    const websiteLink = {
+      id: "website",
+      subtype: "Link",
+      rect: [10, 700, 110, 720],
+      url: "https://example.com/",
+    };
+
+    it("renders website links with safe attributes", async () => {
+      pdf = fakePdf([{ ...PAGE, annotations: [websiteLink] }]);
+
+      render(<PdfViewer url="/notice.pdf" />);
+
+      const link = await screen.findByRole("link", {
+        name: "Open https://example.com/",
+      });
+
+      expect(link).toHaveAttribute("href", "https://example.com/");
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    });
+
+    it("does not render unsafe links", async () => {
+      pdf = fakePdf([
+        {
+          ...PAGE,
+          annotations: [
+            websiteLink,
+            {
+              id: "unsafe",
+              subtype: "Link",
+              rect: [10, 650, 110, 670],
+              url: "javascript:void(0)",
+            },
+            {
+              id: "local-file",
+              subtype: "Link",
+              rect: [10, 600, 110, 620],
+              url: "file:///test.pdf",
+            },
+          ],
+        },
+      ]);
+
+      render(<PdfViewer url="/notice.pdf" />);
+
+      await screen.findByRole("link", {
+        name: "Open https://example.com/",
+      });
+
+      expect(document.querySelectorAll(".ptk-pdf-link")).toHaveLength(1);
+    });
+
+    it.each(["direct", "named"])("follows a %s destination to an unloaded page", async (type) => {
+      const user = userEvent.setup();
+      const onPageChange = vi.fn();
+
+      const destination = [7, { name: "XYZ" }, 0, 600, null];
+
+      pdf = fakePdf([
+        {
+          ...PAGE,
+          annotations: [
+            {
+              id: "internal",
+              subtype: "Link",
+              rect: [10, 700, 110, 720],
+              dest: type === "named" ? "AnnexureII" : destination,
+            },
+          ],
+        },
+        ...Array(11).fill(PAGE),
+      ]);
+
+      pdf.getDestination = vi.fn(async () => destination);
+
+      render(<PdfViewer url="/notice.pdf" onPageChange={onPageChange} />);
+
+      const link = await screen.findByRole("link", {
+        name: "Go to page 8",
+      });
+
+      expect(pdf.pages[7].render).not.toHaveBeenCalled();
+
+      link.focus();
+      expect(link).toBeInTheDocument();
+      expect(link).toHaveFocus();
+      await user.keyboard("{Enter}");
+
+      await findPage("Page 8 of 12");
+
+      expect(onPageChange).toHaveBeenLastCalledWith(8);
+
+      await waitFor(() => {
+        expect(pdf.pages[7].render).toHaveBeenCalled();
+      });
+
+      const layout = layoutPages(Array(12).fill(PAGE), 1);
+
+      expect(document.querySelector(".ptk-scroll").scrollTop).toBe(layout[7].top - PAGE_GAP + 200);
+    });
+    it("keeps keyboard focus on a link when zooming", async () => {
+      const user = userEvent.setup();
+
+      pdf = fakePdf([{ ...PAGE, annotations: [websiteLink] }]);
+
+      render(<PdfViewer url="/notice.pdf" />);
+
+      const link = await screen.findByRole("link", {
+        name: "Open https://example.com/",
+      });
+
+      link.focus();
+      expect(link).toHaveFocus();
+
+      await user.keyboard("+");
+
+      expect(screen.getByText("125%")).toBeInTheDocument();
+      expect(link).toHaveFocus();
+      expect(link).toBeInTheDocument();
+      expect(link).toHaveStyle({
+        left: "12.5px",
+        top: "100px",
+        width: "125px",
+        height: "25px",
+      });
+
+      await user.keyboard("+");
+
+      expect(screen.getByText("150%")).toBeInTheDocument();
+      expect(link).toHaveFocus();
+
+      await user.keyboard("-");
+
+      expect(screen.getByText("125%")).toBeInTheDocument();
+      expect(link).toHaveFocus();
+
+      expect(
+        screen.getByRole("link", {
+          name: "Open https://example.com/",
+        }),
+      ).toBe(link);
+    });
+
+    it("keeps keyboard focus on a link when resizing", async () => {
+      pdf = fakePdf([{ ...PAGE, annotations: [websiteLink] }]);
+
+      render(<PdfViewer url="/notice.pdf" />);
+
+      const link = await screen.findByRole("link", {
+        name: "Open https://example.com/",
+      });
+
+      const scroller = document.querySelector(".ptk-scroll");
+
+      Object.defineProperty(scroller, "clientWidth", {
+        value: 624,
+        configurable: true,
+      });
+
+      fireEvent(window, new Event("resize"));
+
+      await waitFor(() => {
+        expect(link).toHaveStyle({ width: "100px" });
+      });
+
+      link.focus();
+      expect(link).toHaveFocus();
+
+      Object.defineProperty(scroller, "clientWidth", {
+        value: 324,
+        configurable: true,
+      });
+
+      fireEvent(window, new Event("resize"));
+
+      await waitFor(() => {
+        expect(link).toHaveStyle({ width: "50px" });
+        expect(link).toHaveFocus();
+        expect(link).toBeInTheDocument();
+
+        expect(
+          screen.getByRole("link", {
+            name: "Open https://example.com/",
+          }),
+        ).toBe(link);
+      });
+    });
+
+    it("keeps links aligned when zooming", async () => {
+      const user = userEvent.setup();
+
+      pdf = fakePdf([{ ...PAGE, annotations: [websiteLink] }]);
+
+      render(<PdfViewer url="/notice.pdf" />);
+
+      const link = await screen.findByRole("link", {
+        name: "Open https://example.com/",
+      });
+
+      expect(link).toHaveStyle({
+        left: "10px",
+        top: "80px",
+        width: "100px",
+        height: "20px",
+      });
+
+      await user.click(screen.getByLabelText("Zoom in"));
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole("link", {
+            name: "Open https://example.com/",
+          }),
+        ).toHaveStyle({
+          left: "12.5px",
+          top: "100px",
+          width: "125px",
+          height: "25px",
+        });
+      });
+    });
+  });
   it("shows the pages once the document loads", async () => {
     render(<PdfViewer url="/notice.pdf" />);
 

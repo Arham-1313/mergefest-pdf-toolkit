@@ -4,8 +4,14 @@ import { vi } from "vitest";
 // `info` and `xmp` are what getMetadata() returns: the document info
 // dictionary and the XMP metadata, e.g. { "dc:title": "..." }.
 export function fakePdf(sizes, { info = {}, xmp = null } = {}) {
-  const pages = sizes.map(({ width, height, text = "" }) => ({
-    getViewport: ({ scale }) => ({ width: width * scale, height: height * scale }),
+  const pages = sizes.map(({ width, height, text = "", annotations = [] }) => ({
+    getViewport: ({ scale }) => ({
+      width: width * scale,
+      height: height * scale,
+      viewBox: [0, 0, width, height],
+      transform: [scale, 0, 0, -scale, 0, height * scale],
+    }),
+    getAnnotations: vi.fn(async () => annotations),
     render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
     // One text item for the page's text, or none for a scanned page.
     getTextContent: vi.fn(async () => ({

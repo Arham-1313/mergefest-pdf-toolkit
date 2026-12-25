@@ -269,7 +269,11 @@ describe("Dim pages: photos, logos and highlights keep their colours", () => {
   it("uses the viewer's filter for a page with nothing to leave out", async () => {
     withPictures(pdf.pages[0], { photo: [], annotations: [] });
     await openViewer({ theme: "dark" });
-    await waitFor(() => expect(pdf.pages[0].getAnnotations).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(pdf.pages[0].getAnnotations).toHaveBeenCalledWith({
+        intent: "display",
+      }),
+    );
     expect(filterVariable(canvasOf(1))).toBe("");
     expect(document.querySelectorAll(".ptk-dim-filter")).toHaveLength(1);
   });
@@ -277,7 +281,11 @@ describe("Dim pages: photos, logos and highlights keep their colours", () => {
   it("dims a scanned page: an image covering the whole page is the page", async () => {
     withPictures(pdf.pages[0], { photo: [0, 0, 1, 0, 0, 1], annotations: [] });
     await openViewer({ theme: "dark" });
-    await waitFor(() => expect(pdf.pages[0].getAnnotations).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(pdf.pages[0].getAnnotations).toHaveBeenCalledWith({
+        intent: "display",
+      }),
+    );
     expect(filterVariable(canvasOf(1))).toBe("");
   });
 
@@ -286,15 +294,28 @@ describe("Dim pages: photos, logos and highlights keep their colours", () => {
     withPictures(pdf.pages[0]);
     await openViewer({ theme: "light" });
     await act(async () => {});
-    expect(pdf.pages[0].getAnnotations).not.toHaveBeenCalled();
+
+    const getAnnotations = pdf.pages[0].getAnnotations;
+
+    const dimmingCalls = () =>
+      getAnnotations.mock.calls.filter(([options]) => options?.intent === "display");
+
+    expect(getAnnotations).toHaveBeenCalledTimes(1);
+    expect(dimmingCalls()).toHaveLength(0);
 
     await user.click(dimButton());
     await waitFor(() => expect(filterOf(canvasOf(1))).not.toBeNull());
+
+    expect(dimmingCalls()).toHaveLength(1);
+
     await user.click(dimButton());
     expect(filterVariable(canvasOf(1))).toBe("");
+
     await user.click(dimButton());
     expect(filterOf(canvasOf(1))).not.toBeNull();
-    expect(pdf.pages[0].getAnnotations).toHaveBeenCalledTimes(1);
+
+    expect(dimmingCalls()).toHaveLength(1);
+    expect(getAnnotations).toHaveBeenCalledTimes(2);
     expect(pdf.pages[0].render).toHaveBeenCalledTimes(1);
   });
 
@@ -305,7 +326,11 @@ describe("Dim pages: photos, logos and highlights keep their colours", () => {
     });
     delete pdf.pages[0].imageCoordinates;
     await openViewer({ theme: "dark" });
-    await waitFor(() => expect(pdf.pages[0].getAnnotations).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(pdf.pages[0].getAnnotations).toHaveBeenCalledWith({
+        intent: "display",
+      }),
+    );
     await act(async () => {});
     expect(filterVariable(canvasOf(1))).toBe("");
     expect(viewer()).toHaveAttribute("data-dim-pages", "true");

@@ -1279,3 +1279,26 @@
     animation: none;
   }
 }
+.ptk-link-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ptk-pdf-link {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+  cursor: pointer;
+}
+
+.ptk-pdf-link:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.ptk-over-link .textLayer,
+.ptk-over-link .textLayer span {
+  cursor: pointer;
+}
