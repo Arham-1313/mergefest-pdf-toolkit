@@ -7,9 +7,23 @@ from zoneinfo import ZoneInfo
 
 from django.contrib.contenttypes.models import ContentType
 from django.db import connection
-from django.db.models import Case, Func, IntegerField, Model, Q, TextField, Value, When
+from django.db.models import (
+    Case,
+    Count,
+    F,
+    FloatField,
+    Func,
+    IntegerField,
+    Min,
+    Model,
+    Q,
+    TextField,
+    Value,
+    When,
+    Window,
+)
 from django.db.models.expressions import RawSQL
-from django.db.models.functions import Coalesce, Replace
+from django.db.models.functions import Coalesce, Greatest, Least, Replace, RowNumber
 
 from . import registry
 from .models import Document, IndexedFile, Page, PublishStatus, TableRow
@@ -26,6 +40,8 @@ MIN_QUERY_LENGTH = 2
 # Each different word adds work for the database. Past a few dozen, SQLite gives
 # up ("Expression tree is too large") and PostgreSQL takes minutes.
 MAX_QUERY_WORDS = 10
+# Each notice shows this many of its pages before any notice shows more.
+BEST_PAGES = 3
 SNIPPET_RADIUS = 80
 MAX_REPLACED = 100
 # A snippet needs only the first matches of each word; a page full of "a" has thousands.
@@ -54,6 +70,8 @@ class Hit:
     snippet: str
     source: IndexedFile | None = None
     obj: Model | None = None
+    # How many pages of the same notice match, including this one.
+    matching_pages: int = 1
 
 
 def search_pages(query, limit=20, date_from=None, date_to=None, user=None, include_replaced=False):
@@ -66,6 +84,11 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None, inclu
     PostgreSQL the rest are ranked by full-text relevance, with a match in the
     title counting for more than one in the text; on SQLite they come newest
     first. Ties go to the newest.
+
+    So that one long notice doesn't fill the results, the best BEST_PAGES pages
+    of every notice come first, in that order, and then the other pages, in that
+    order too. A notice's pages with every word in their text come before its
+    pages that matched only because of the title.
 
     Searches Documents and the PDFs of registered models (see registry.py)
     together. Each sorts by its own date: when a Document was uploaded, or the
@@ -104,14 +127,7 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None, inclu
         end = datetime.combine(date_to, time.max, tzinfo=IST)
         pages = pages.filter(sort_date__lte=end)
 
-    order = ["-phrase_boost", "-sort_date", "-document_id", "-indexed_file_id", "number"]
-    if postgres:
-        pages = pages.annotate(rank=_rank_postgres(query))
-        order.insert(1, "-rank")
-
-    pages = list(
-        pages.select_related("document", "indexed_file__content_type").order_by(*order)[:limit]
-    )
+    pages = _best_pages(pages, words, query if postgres else None, limit)
 
     objects = _objects_for(pages)
     words = _matched_words(pages, query) if postgres and pages else {}
@@ -121,14 +137,99 @@ def search_pages(query, limit=20, date_from=None, date_to=None, user=None, inclu
         # can show "application".
         snippet = make_snippet(page.text, " ".join([query, *words.get(page.pk, ())]))
         if page.document_id:
-            hits.append(Hit(page.document, page.number, snippet))
+            hits.append(
+                Hit(page.document, page.number, snippet, matching_pages=page.matching_pages)
+            )
             continue
         indexed = page.indexed_file
         obj = objects.get((indexed.content_type_id, indexed.object_id))
         # Gone without a signal (a bulk delete, say): nothing to point to.
         if obj is not None:
-            hits.append(Hit(None, page.number, snippet, source=indexed, obj=obj))
+            hits.append(
+                Hit(
+                    None,
+                    page.number,
+                    snippet,
+                    source=indexed,
+                    obj=obj,
+                    matching_pages=page.matching_pages,
+                )
+            )
     return hits
+
+
+def _best_pages(pages, words, rank_query, limit):
+    """The first `limit` of the matching pages, each with `matching_pages`.
+
+    Each notice's best BEST_PAGES pages come before any other page. The database
+    does the grouping, so only the pages that are shown are loaded. `rank_query`
+    is the query to rank by, on PostgreSQL only.
+    """
+    # One of the two is always null, so together they name the notice.
+    notice = [F("document_id"), F("indexed_file_id")]
+    best_first = ["title_only", "-phrase_boost", "number"]
+    order = ["-phrase_boost", "-sort_date", "-document_id", "-indexed_file_id"]
+    order += ["title_only", "number"]
+    if rank_query is not None:
+        pages = pages.annotate(text_words=_stored_vector())
+    pages = pages.annotate(title_only=_title_only(words))
+    if rank_query is not None:
+        pages = pages.annotate(rank=_rank_postgres(rank_query))
+        # A page can repeat one word of the query so often that it outranks a page
+        # with all of them. Keep it below those pages of its own notice.
+        text_rank = Case(When(title_only=0, then=F("rank")), output_field=FloatField())
+        lowest = Window(Min(text_rank), partition_by=notice)
+        # LEAST ignores nulls, so a notice with no such page keeps its rank.
+        capped = Case(
+            When(title_only=1, then=Least(F("rank"), lowest)),
+            default=F("rank"),
+            output_field=FloatField(),
+        )
+        pages = pages.annotate(capped_rank=capped)
+        best_first.insert(2, "-rank")
+        order.insert(1, "-capped_rank")
+
+    position = Window(
+        RowNumber(),
+        partition_by=notice,
+        order_by=[F(name[1:]).desc() if name[0] == "-" else F(name).asc() for name in best_first],
+    )
+    # BEST_PAGES for the best pages and one more for the rest. Django 4.1 can't
+    # filter or compare on a window function, but it can calculate with one.
+    turn = Least(Greatest(position, Value(BEST_PAGES)), Value(BEST_PAGES + 1))
+    found = pages.annotate(
+        turn=turn, matching_pages=Window(Count("pk"), partition_by=notice)
+    ).order_by("turn", *order)
+    counts = dict(found.values_list("pk", "matching_pages")[:limit])
+
+    # Loaded apart, so the database doesn't sort and copy the text of every match.
+    loaded = Page.objects.select_related("document", "indexed_file__content_type").in_bulk(counts)
+    best = []
+    for pk, matching_pages in counts.items():
+        page = loaded.get(pk)
+        # Deleted or re-indexed since the first query.
+        if page is not None:
+            page.matching_pages = matching_pages
+            best.append(page)
+    return best
+
+
+def _title_only(words):
+    """1 for a matching page that needs its title to have every word, else 0."""
+    in_text = Q()
+    for term in words:
+        found = Q(kept__icontains=term) | Q(dropped__icontains=term)
+        if connection.vendor == "postgresql" and WORD_RE.fullmatch(term):
+            found |= _stemmed_in_text(term)
+        in_text &= found
+    return Case(When(in_text, then=Value(0)), default=Value(1), output_field=IntegerField())
+
+
+def _stemmed_in_text(term):
+    """Whether the page's own text has a form of the English word."""
+    from django.contrib.postgres.search import SearchQuery
+
+    return Q(text_words=SearchQuery(term, config="english"))
 
 
 def _match_every_word(words):

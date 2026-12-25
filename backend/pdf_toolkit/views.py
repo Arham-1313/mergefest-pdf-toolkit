@@ -282,8 +282,14 @@ def hit_json(hit, older, shown):
             "snippet": hit.snippet,
             "olderVersions": len(older[pk]),
             "replaced": shown.get(pk, pk) != pk,
+            "matchingPages": hit.matching_pages,
         }
-    return {"object": object_json(hit), "page": hit.page, "snippet": hit.snippet}
+    return {
+        "object": object_json(hit),
+        "page": hit.page,
+        "snippet": hit.snippet,
+        "matchingPages": hit.matching_pages,
+    }
 
 
 def parse_date(request, name):

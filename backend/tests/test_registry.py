@@ -233,7 +233,7 @@ def test_visible_to_is_applied_before_the_limit(saved):
 def test_documents_api_has_no_object_fields(add_sample, client):
     fee = add_sample(FEE)
     [hit] = search(client, "mess advance")
-    assert set(hit) == {"document", "page", "snippet", "olderVersions", "replaced"}
+    assert set(hit) == {"document", "page", "snippet", "olderVersions", "replaced", "matchingPages"}
     assert hit["document"]["id"] == fee.pk
 
 

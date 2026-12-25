@@ -65,7 +65,14 @@ def test_page_results_are_the_same_as_before(client, add_sample):
     [hit] = search_pages("Slot D3")
     [result] = client.get(reverse("pdf_toolkit:search"), {"q": "Slot D3"}).json()["results"]
 
-    assert set(result) == {"document", "page", "snippet", "olderVersions", "replaced"}
+    assert set(result) == {
+        "document",
+        "page",
+        "snippet",
+        "olderVersions",
+        "replaced",
+        "matchingPages",
+    }
     assert (result["page"], result["snippet"]) == (hit.page, hit.snippet)
 
 

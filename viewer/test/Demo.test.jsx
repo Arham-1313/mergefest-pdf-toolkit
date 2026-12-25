@@ -180,6 +180,15 @@ describe("versions of a notice", () => {
           return Response.json({
             results: [{ document: latest, page: 1, snippet: "exam", olderVersions: 1 }],
           });
+        if (url === "/api/pdf/search/?q=fee")
+          return Response.json({
+            results: [
+              { document: latest, page: 8, snippet: "fee", matchingPages: 30 },
+              { document: notices[0], page: 1, snippet: "fee", matchingPages: 2 },
+              { document: latest, page: 15, snippet: "fee", matchingPages: 30 },
+              { document: notices[1], page: 1, snippet: "fee", matchingPages: 1 },
+            ],
+          });
         if (url === "/api/pdf/search/?q=old+date")
           return Response.json({ results: [], replacedMatches: 1 });
         if (url === "/api/pdf/search/?q=old+date&all=1")
@@ -205,6 +214,18 @@ describe("versions of a notice", () => {
     await user.click(screen.getByRole("button", { name: "Search" }));
     return user;
   }
+
+  it("says how many more pages of a notice match, once for each notice", async () => {
+    render(<App />);
+    await searchFor("fee");
+
+    expect(await screen.findByText("Page 15 · and 28 more pages")).toBeVisible();
+    expect(screen.getAllByText(/^Page 1( |$)/).map((page) => page.textContent)).toEqual([
+      "Page 1 · and 1 more page",
+      "Page 1",
+    ]);
+    expect(screen.getByText("Page 8")).toBeVisible();
+  });
 
   it("says that an open notice has been replaced, and opens the latest", async () => {
     const user = userEvent.setup();

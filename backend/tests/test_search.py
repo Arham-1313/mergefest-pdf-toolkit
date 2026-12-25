@@ -2,18 +2,23 @@ import time
 from datetime import date, datetime, timezone
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from pdf_toolkit.extraction import index_document
-from pdf_toolkit.models import Document, Page
+from pdf_toolkit.models import Document, IndexedFile, Page
 from pdf_toolkit.search import (
+    BEST_PAGES,
     MAX_QUERY_WORDS,
     SNIPPET_RADIUS,
     TooManyWords,
     make_snippet,
     search_pages,
 )
+
+from .testapp.models import JobDescription
 
 requires_postgres = pytest.mark.skipif(connection.vendor != "postgresql", reason="needs PostgreSQL")
 
@@ -459,3 +464,193 @@ def test_snippet_of_a_page_full_of_matches_is_quick():
 
     assert time.perf_counter() - started < 1
     assert "a b" in snippet
+
+
+# One long notice mustn't fill the results. Its pages 8, 15 and 22 are about the
+# fee; the other 27 match "hostel fee" only because of the title.
+TEXT_PAGES = [8, 15, 22]
+
+
+def add_pages(title, texts, uploaded_at=None):
+    document = Document.objects.create(title=title, file="notice.pdf")
+    if uploaded_at:
+        Document.objects.filter(pk=document.pk).update(uploaded_at=uploaded_at)
+    Page.objects.bulk_create(
+        Page(document=document, number=number, text=text)
+        for number, text in enumerate(texts, start=1)
+    )
+    return document
+
+
+def add_long_notice(**kwargs):
+    texts = [
+        "Pay the hostel fee by Friday." if number in TEXT_PAGES else f"Rule {number} for residents."
+        for number in range(1, 31)
+    ]
+    return add_pages("Hostel fee rules", texts, **kwargs)
+
+
+def found(hits):
+    return [(hit.document.title, hit.page) for hit in hits]
+
+
+def test_a_long_notice_leaves_room_for_the_others(db):
+    # The short ones are older, so on SQLite the long one used to fill all 20.
+    for title in ("Hostel fee dates", "Hostel fee refunds", "Hostel fee waivers"):
+        add_pages(title, ["The hostel fee is due.", "Ask the office."])
+    long = add_long_notice()
+
+    hits = search_pages("hostel fee")
+
+    assert len(hits) == 20
+    assert {hit.document.title for hit in hits} == {
+        "Hostel fee rules",
+        "Hostel fee dates",
+        "Hostel fee refunds",
+        "Hostel fee waivers",
+    }
+    pages = [hit.page for hit in hits if hit.document == long]
+    assert pages[:3] == TEXT_PAGES
+    assert pages[3:] == [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12]
+    assert {hit.document.title: hit.matching_pages for hit in hits} == {
+        "Hostel fee rules": 30,
+        "Hostel fee dates": 2,
+        "Hostel fee refunds": 2,
+        "Hostel fee waivers": 2,
+    }
+
+
+def test_best_pages_of_every_notice_come_before_the_rest(db):
+    older = add_pages("Older", ["exam"] * 5)
+    newer = add_pages("Newer", ["exam"] * 5)
+
+    hits = search_pages("exam", limit=9)
+
+    assert [(hit.document, hit.page) for hit in hits] == [
+        *[(newer, page) for page in (1, 2, 3)],
+        *[(older, page) for page in (1, 2, 3)],
+        *[(newer, page) for page in (4, 5)],
+        (older, 4),
+    ]
+
+
+def test_a_single_notice_still_fills_the_results(db):
+    add_long_notice()
+
+    hits = search_pages("hostel fee")
+
+    assert len(hits) == 20
+    assert [hit.page for hit in hits][:4] == [*TEXT_PAGES, 1]
+    assert {hit.matching_pages for hit in hits} == {30}
+
+
+def test_exact_phrase_on_a_late_page_still_comes_first(db):
+    # The phrase is on the last page of the oldest notice, past its first BEST_PAGES pages.
+    words_apart = "The fee for the hostel is due."
+    add_pages("Old", [words_apart] * (BEST_PAGES + 2) + ["Pay the hostel fee."])
+    add_pages("New", [words_apart] * 30)
+
+    hits = search_pages("hostel fee")
+
+    assert found(hits)[0] == ("Old", BEST_PAGES + 3)
+    assert len(hits) == 20
+
+
+def test_text_match_can_be_hyphenated_across_lines(db):
+    add_pages("Examination rules", ["Rules.", "Bring a pen to the examina-\ntion hall."])
+
+    assert [hit.page for hit in search_pages("examination")] == [2, 1]
+
+
+def test_words_split_between_title_and_text_count_as_a_title_match(db):
+    add_pages("Hostel rules", ["The fee is due.", "The hostel is shut.", "The hostel has a fee."])
+
+    assert [hit.page for hit in search_pages("hostel fee")] == [3, 1]
+
+
+@requires_postgres
+def test_repeating_one_word_does_not_outrank_a_page_with_all_of_them(db):
+    # Page 1 ranks higher for its many "hostel"s, but its only "fee" is in the title.
+    add_pages(
+        "Fee rules", ["hostel " * 60, "The hostel is far. " + "word " * 60 + "A fee applies."]
+    )
+
+    assert [hit.page for hit in search_pages("hostel fee")] == [2, 1]
+
+
+@requires_postgres
+def test_another_form_of_a_word_counts_as_a_text_match(db):
+    # Page 1 has "application" only in the title, but ranks higher for its many "fee"s.
+    all_words = "Send your application. " + "word " * 60 + "A fee applies."
+    add_pages("Application rules", ["fee " * 60, all_words])
+
+    assert [hit.page for hit in search_pages("applications fee")] == [2, 1]
+
+
+def test_matching_pages_counts_only_what_the_filters_keep(db):
+    old = datetime(2025, 6, 1, tzinfo=timezone.utc)
+    new = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    add_long_notice(uploaded_at=old)
+    add_pages("Hostel fee dates", ["The hostel fee is due."] * 4, uploaded_at=new)
+    add_pages("Mess", ["The hostel fee is due.", "Lunch is at one."], uploaded_at=new)
+
+    def counts(**dates):
+        return {
+            hit.document.title: hit.matching_pages for hit in search_pages("hostel fee", **dates)
+        }
+
+    assert counts() == {"Hostel fee rules": 30, "Hostel fee dates": 4, "Mess": 1}
+    assert counts(date_from=date(2026, 1, 1)) == {"Hostel fee dates": 4, "Mess": 1}
+    assert counts(date_to=date(2025, 12, 31)) == {"Hostel fee rules": 30}
+
+
+def test_matching_pages_does_not_depend_on_the_limit(db):
+    add_long_notice()
+
+    [hit] = search_pages("hostel fee", limit=1)
+
+    assert (hit.page, hit.matching_pages) == (8, 30)
+
+
+def test_pdfs_of_registered_models_are_grouped_too(db, client):
+    def add_job(company, page_count, indexed_at):
+        job = JobDescription.objects.create(company=company)
+        indexed = IndexedFile.objects.create(
+            content_type=ContentType.objects.get_for_model(JobDescription),
+            object_id=job.pk,
+            date=indexed_at,
+        )
+        Page.objects.bulk_create(
+            Page(indexed_file=indexed, number=number, text="Internship stipend")
+            for number in range(1, page_count + 1)
+        )
+        return job
+
+    short = add_job("Short", 2, datetime(2026, 1, 1, tzinfo=timezone.utc))
+    long = add_job("Long", 30, datetime(2026, 2, 1, tzinfo=timezone.utc))
+    add_pages("Dates", ["Internship stipend"], datetime(2025, 1, 1, tzinfo=timezone.utc))
+
+    results = client.get("/api/pdf/search/", {"q": "stipend"}).json()["results"]
+
+    shown = [
+        (hit["object"]["id"] if "object" in hit else "document", hit["page"], hit["matchingPages"])
+        for hit in results
+    ]
+    assert shown == [
+        *[(long.pk, page, 30) for page in (1, 2, 3)],
+        *[(short.pk, page, 2) for page in (1, 2)],
+        ("document", 1, 1),
+        *[(long.pk, page, 30) for page in range(4, 18)],
+    ]
+
+
+def test_only_the_shown_pages_are_loaded(db):
+    add_long_notice()
+
+    with CaptureQueriesContext(connection) as queries:
+        search_pages("hostel fee")
+
+    # The text of a page is long, so the query over every match doesn't select it.
+    [ranking] = [query["sql"] for query in queries if "ROW_NUMBER" in query["sql"]]
+    assert "LIMIT 20" in ranking
+    assert '"text"' not in ranking.split(" FROM ")[0].split("CASE")[0]
