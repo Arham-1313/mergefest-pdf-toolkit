@@ -83,7 +83,7 @@
     "title": "Workshop registration notice",
     "date": "2026-12-23",
     "pageCount": 2,
-    "id":13
+    "id": 13
   },
   {
     "file": "late-registration-ligatures.pdf",
@@ -91,5 +91,12 @@
     "date": "2026-12-09",
     "pageCount": 1,
     "id": 12
+  },
+  {
+    "file": "hostel-mess-handbook.pdf",
+    "title": "Hostel and mess handbook 2026-27",
+    "date": "2026-12-26",
+    "pageCount": 5,
+    "id": 14
   }
 ]

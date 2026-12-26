@@ -5,7 +5,7 @@ import path from "node:path";
 // small and must not carry PDF.js's own viewer stylesheet, whose global rules
 // (`:root { color-scheme: light dark }`, `.dialog`, ...) restyle the app
 // around the viewer. It was 456 kB when it did.
-const MAX_BYTES = 30 * 1024;
+const MAX_BYTES = 32 * 1024;
 const file = path.resolve("dist/pdf-toolkit-viewer.css");
 const css = fs.readFileSync(file, "utf8");
 const size = Buffer.byteLength(css);

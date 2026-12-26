@@ -4,7 +4,7 @@ import { defineConfig, devices } from "@playwright/test";
 // these are only in e2e/.
 //
 // - a11y: accessibility, on the demo's dev server with the sample notices,
-//   and what "Dim pages" looks like (dim.e2e.js).
+//   what "Dim pages" looks like (dim.e2e.js), and the contents (contents.e2e.js).
 // - privacy: that nothing typed into a form leaves the browser. It runs on
 //   the built demo, as an app would serve it: the dev server has its own
 //   requests and a WebSocket for reloading, which aren't the viewer's.
@@ -22,7 +22,11 @@ export default defineConfig({
     ...devices["Desktop Chrome"],
   },
   projects: [
-    { name: "a11y", testMatch: ["a11y.e2e.js", "dim.e2e.js"], use: { baseURL: dev } },
+    {
+      name: "a11y",
+      testMatch: ["a11y.e2e.js", "dim.e2e.js", "contents.e2e.js"],
+      use: { baseURL: dev },
+    },
     { name: "privacy", testMatch: "privacy.e2e.js", use: { baseURL: built } },
   ],
   webServer: [
