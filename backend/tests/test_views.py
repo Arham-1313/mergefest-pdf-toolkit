@@ -31,6 +31,7 @@ def test_document_list(client, fee, add_sample):
             f"/api/pdf/documents/{fee.pk}/thumbnail/"
             f"?v={int(fee.indexed_at.timestamp() * 1_000_000)}"
         ),
+        "signature": None,
     }
 
 

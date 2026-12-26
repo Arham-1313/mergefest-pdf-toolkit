@@ -31,9 +31,15 @@ ocr = [
 tables = [
     "pdfplumber>=0.11.10,<0.12",
 ]
+signatures = [
+    # The newest releases that still run on Python 3.10.
+    "pyHanko==0.38.0",
+    "pyhanko-certvalidator==0.33.0",
+    "requests>=2.31",  # to look up cancelled certificates
+]
 dev = [
-    # The table tests need it.
-    "django-pdf-toolkit[tables]",
+    # The table and signature tests need these.
+    "django-pdf-toolkit[tables,signatures]",
     "pytest>=8",
     "pytest-django>=4.8",
     "ruff>=0.6",
@@ -47,6 +53,9 @@ Source = "https://github.com/IMGIITRoorkee/mergefest-pdf-toolkit"
 
 [tool.setuptools.packages.find]
 include = ["pdf_toolkit*"]
+
+[tool.setuptools.package-data]
+pdf_toolkit = ["trust/*"]
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "tests.settings"

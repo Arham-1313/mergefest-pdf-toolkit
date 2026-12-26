@@ -203,7 +203,9 @@ def _best_pages(pages, words, rank_query, limit):
     counts = dict(found.values_list("pk", "matching_pages")[:limit])
 
     # Loaded apart, so the database doesn't sort and copy the text of every match.
-    loaded = Page.objects.select_related("document", "indexed_file__content_type").in_bulk(counts)
+    loaded = Page.objects.select_related(
+        "document__signature_check", "indexed_file__content_type"
+    ).in_bulk(counts)
     best = []
     for pk, matching_pages in counts.items():
         page = loaded.get(pk)
@@ -335,7 +337,7 @@ def search_table_rows(query, limit=20, date_from=None, date_to=None, include_rep
             table__certain=True,
             text__icontains=query,
         )
-        .select_related("table__document")
+        .select_related("table__document__signature_check")
         .order_by(
             "-table__document__uploaded_at", "-table__document_id", "table__number", "number"
         )[:limit]

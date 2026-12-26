@@ -1279,6 +1279,31 @@
     animation: none;
   }
 }
+
+/* What checking the file's digital signature found, above the pages. */
+.ptk-signature {
+  margin: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ptk-border);
+  background: var(--ptk-toolbar-background);
+  overflow-wrap: anywhere;
+}
+
+.ptk-signature > summary {
+  cursor: pointer;
+}
+
+.ptk-signature ul {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  color: var(--ptk-muted-text);
+}
+
+.ptk-signature-warning {
+  font-weight: 600;
+  border-left: 4px solid currentColor;
+}
+
 .ptk-link-layer {
   position: absolute;
   inset: 0;

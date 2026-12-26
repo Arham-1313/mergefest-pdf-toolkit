@@ -346,3 +346,26 @@ class TableRow(models.Model):
 
     def __str__(self):
         return f"{self.table}, row {self.number}"
+
+
+class SignatureCheck(models.Model):
+    """What checking a document's digital signatures found. See signatures.py."""
+
+    document = models.OneToOneField(
+        Document, on_delete=models.CASCADE, related_name="signature_check"
+    )
+    file_sha256 = models.CharField(max_length=64)
+    # The result belongs to this version of the file only.
+    extraction_version = models.PositiveIntegerField()
+    first_checked_at = models.DateTimeField()
+    checked_at = models.DateTimeField(auto_now=True)
+    trust_version = models.CharField(max_length=64)
+    # Blank when the file has no signature and no sign of claiming one.
+    state = models.CharField(max_length=16, blank=True)
+    signatures = models.JSONField(default=list)
+
+    class Meta:
+        required_db_features = {"supports_json_field"}
+
+    def __str__(self):
+        return f"{self.document}: {self.state or 'unsigned'}"

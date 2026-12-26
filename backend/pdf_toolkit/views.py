@@ -17,6 +17,7 @@ from .extraction import schedule_extraction
 from .models import Document, PublishStatus
 from .pdf_response import pdf_response
 from .search import TooManyWords, replaced_matches, search_pages, search_table_rows
+from .signatures import signature_json
 from .validators import validate_pdf_upload
 from .versions import older_versions, shown_versions
 
@@ -28,8 +29,10 @@ PUBLISHED_STATUSES = (
 
 
 def published_documents():
-    return Document.objects.exclude(publish_status=PublishStatus.PENDING).exclude(
-        publish_status=PublishStatus.NEEDS_REVIEW
+    return (
+        Document.objects.exclude(publish_status=PublishStatus.PENDING)
+        .exclude(publish_status=PublishStatus.NEEDS_REVIEW)
+        .select_related("signature_check")
     )
 
 
@@ -96,6 +99,7 @@ def document_json(document):
         "pageCount": document.page_count,
         "fileUrl": reverse("pdf_toolkit:document-file", args=[document.pk]),
         "thumbnailUrl": thumbnail_url(document),
+        "signature": signature_json(document),
     }
 
 

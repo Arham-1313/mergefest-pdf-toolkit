@@ -17,6 +17,7 @@ from pypdf.errors import DependencyError
 from .models import Document, IndexedFile, Page, PiiFinding, PublishStatus, Table, TableRow
 from .pii import scan_pdf_pages
 from .recovery import keep_alive, stuck_filter
+from .signatures import check_document
 from .tables import extract_tables
 from .text import split_ligatures
 from .thumbnails import make_thumbnail
@@ -529,6 +530,8 @@ def index_document(document, expected_version=None):
         )
         if failed:
             generate_thumbnail()
+            if pdf_bytes is not None:
+                check_document(document, pdf_bytes, [])
         return False
 
     sha256 = hashlib.sha256(pdf_bytes).hexdigest()
@@ -611,6 +614,7 @@ def index_document(document, expected_version=None):
     document.extraction_status = Document.ExtractionStatus.DONE
     document.publish_status = locked.publish_status
     generate_thumbnail()
+    check_document(document, pdf_bytes, [(page.text, page.source) for page in result.pages])
     update_versions(document)
     return True
 

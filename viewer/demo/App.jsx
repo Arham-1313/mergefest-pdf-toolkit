@@ -473,6 +473,7 @@ export default function App() {
                   initialZoom={savedZoom}
                   onZoomChange={handleZoomChange}
                   fillable={Boolean(open.notice.fillable)}
+                  signature={open.notice.signature}
                 />
               ) : (
                 <p className="demo-empty">

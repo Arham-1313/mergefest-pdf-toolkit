@@ -154,6 +154,44 @@ Tables without lines around every cell, and tables in scanned pages, aren't read
 
 pdfplumber is slow on pages with lines: about 0.1 seconds a page, so a 300-page PDF full of tables can add about 30 seconds to indexing.
 
+### Digital signatures
+
+Many notices are digitally signed by the office that issued them. With the optional `signatures` extra, each uploaded PDF's signatures are checked after its text is read, and `signature` in the API says who signed it and whether it changed afterwards:
+
+```sh
+pip install "django-pdf-toolkit[signatures] @ git+https://github.com/IMGIITRoorkee/mergefest-pdf-toolkit#subdirectory=backend"
+python manage.py migrate
+python manage.py check_signatures   # for documents uploaded before
+```
+
+Pass it to the viewer to show a badge above the pages: `<PdfViewer url={doc.fileUrl} signature={doc.signature} />`.
+
+A signature never shows that a notice is genuine, only who signed the file and whether it changed, so the badge never says "genuine" or "official".
+
+| `state` | Badge |
+|---|---|
+| `verified` | Signed by {name} · not changed since |
+| `unlisted` | Signed by {name} · signer not on this site's list |
+| `updated` | Signed by {name} · something allowed was added later (a filled field or another signature) |
+| `changed` | Changed after {name} signed it |
+| `untrusted` | Signed by {name} · certificate not recognised |
+| `expired` | Signed by {name} · certificate has expired, and nothing shows the file was signed before that |
+| `revoked` | Signed by {name} · certificate was cancelled |
+| `unchecked` | Signed by {name} · couldn't check if the certificate was cancelled |
+| `stamp` | No digital signature. The "Digitally signed by" text alone proves nothing |
+| `scan` | Scanned copy · the signature can't be checked |
+| `damaged` | Couldn't check this signature |
+
+With several signatures, `state` is the most serious of them and `signatures` lists each. `listed` is `false` when a signer isn't one of `PDF_TOOLKIT_EXPECTED_SIGNERS`, and the badge says so whatever the state. A file with no signature and no such stamp has `"signature": null`.
+
+| Setting | Default | |
+|---|---|---|
+| `PDF_TOOLKIT_TRUSTED_ROOTS` | the CCA India roots in [`pdf_toolkit/trust/`](backend/pdf_toolkit/trust/README.md) | Certificate files or folders to trust instead |
+| `PDF_TOOLKIT_EXPECTED_SIGNERS` | `()` (any) | Signer names or organisations this site expects. Others have `"listed": false`, and show as `unlisted` if nothing else is wrong |
+| `PDF_TOOLKIT_CHECK_REVOCATION` | `True` | Whether to ask the issuer if a certificate was cancelled. This needs outbound HTTP, and takes at most 5 seconds a file. Without Celery that time is part of the upload |
+
+Run `check_signatures` again after changing any of these. It doesn't read the text again. A certificate that expires stays good for a file first checked while it was valid; the result then shows as `unchecked`, because cancellation isn't looked up for a past date. Signatures on the PDFs of registered app models aren't checked yet.
+
 ### Duplicate and revised notices
 
 When a document's text is stored, it's compared with the others. If it's another copy of a notice (the same file, the same text exported again, or a scan of it) or a revision of one, the older document gets a link to the newer one. Search then shows only the latest version, with the number of older ones in `olderVersions`. A newer version that is still waiting for a privacy review replaces nothing yet: the older one stays in search until the newer one is published. Older versions can still be opened: `documents/<id>/` says what replaced them. If a search matches only a replaced version, say for a date that was later corrected, `replacedMatches` counts those, and `all=1` shows them.

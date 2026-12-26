@@ -2,6 +2,7 @@
 
 ## 0.1.0 (unreleased)
 
+- Digital signatures of uploaded documents are checked with the optional `signatures` extra, against the CCA India roots by default. The API has a new `signature` field, `PdfViewer` shows it as a badge with the new `signature` prop, and `manage.py check_signatures` checks existing documents. **Migration:** `0013_signature_check` adds one table. Run `manage.py migrate`, then `manage.py check_signatures`.
 - Django app `pdf_toolkit`: stores PDFs, pulls out each page's text with pypdf, and has a JSON API to list documents, serve their files and search their text. Documents can be added in the Django admin or with `manage.py add_pdfs`.
 - React components `PdfViewer` (page buttons, zoom, download; only draws pages near the screen) and `PdfThumbnail`.
 - A demo app and ten made-up notices to try them with, including a tagged one and a two-column one.
