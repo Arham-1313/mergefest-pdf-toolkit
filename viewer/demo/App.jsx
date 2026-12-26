@@ -1,8 +1,39 @@
 import React, { useEffect, useRef, useState } from "react";
 
 import { PdfCompare, PdfThumbnail, PdfViewer } from "../src/index.js";
+import { MAX_ZOOM, MIN_ZOOM, clampZoom } from "../src/layout.js";
 import { loadNotices, noticeHash, readNoticeHash, searchNotices } from "./notices.js";
 import { highlight } from "./highlight.jsx";
+const ZOOM_STORAGE_KEY = "pdf-toolkit-zoom";
+
+function readSavedZoom() {
+  try {
+    const raw = window.localStorage.getItem(ZOOM_STORAGE_KEY);
+    if (!raw || raw === "fit-width") return "fit-width";
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return clampZoom(parsed);
+    }
+    return "fit-width";
+  } catch {
+    return "fit-width";
+  }
+}
+
+function saveZoomPreference(value) {
+  try {
+    if (value === "fit-width") {
+      window.localStorage.setItem(ZOOM_STORAGE_KEY, "fit-width");
+      return;
+    }
+    if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+      window.localStorage.setItem(ZOOM_STORAGE_KEY, String(clampZoom(value)));
+    }
+  } catch {
+    // Ignore storage quota or privacy-mode errors.
+  }
+}
+
 import { NoticeTables, PageLink, RowCard } from "./Tables.jsx";
 import { VersionBanner, olderVersions } from "./Versions.jsx";
 
@@ -133,6 +164,17 @@ export default function App() {
     // Keep the current link shareable without adding a Back entry per page scrolled.
     window.history.replaceState(window.history.state, "", hash);
     activeHash.current = hash;
+  }
+
+  const [savedZoom, setSavedZoom] = useState(() => readSavedZoom());
+
+  function handleZoomChange(scale) {
+    const clamped =
+      typeof scale === "number" && Number.isFinite(scale) && scale > 0
+        ? Math.min(Math.max(scale, MIN_ZOOM), MAX_ZOOM)
+        : "fit-width";
+    setSavedZoom(clamped);
+    saveZoomPreference(clamped);
   }
 
   function backToList() {
@@ -396,12 +438,12 @@ export default function App() {
         </button>
         {compare ? (
           <PdfCompare
+            className="demo-viewer"
             key={compare.id}
             oldUrl={`/${compare.oldFile}`}
             newUrl={`/${compare.newFile}`}
             oldTitle={`${compare.label} — Old`}
             newTitle={`${compare.label} — New`}
-            className="demo-viewer"
           />
         ) : (
           <>
@@ -428,6 +470,8 @@ export default function App() {
                   fileName={open.notice.title}
                   initialPage={open.page}
                   onPageChange={(page) => rememberPage(open, page)}
+                  initialZoom={savedZoom}
+                  onZoomChange={handleZoomChange}
                   fillable={Boolean(open.notice.fillable)}
                 />
               ) : (

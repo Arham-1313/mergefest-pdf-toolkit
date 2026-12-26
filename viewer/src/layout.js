@@ -7,6 +7,17 @@ export const MAX_ZOOM = ZOOM_STEPS[ZOOM_STEPS.length - 1];
 export const MAX_CANVAS_PIXELS = 4_000_000;
 export const MAX_CANVAS_DIMENSION = 4096;
 
+export function clampZoom(value) {
+  return Math.min(Math.max(value, MIN_ZOOM), MAX_ZOOM);
+}
+
+export function normalizeInitialZoom(value) {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return clampZoom(value);
+  }
+  return "fit-width";
+}
+
 // Where each page sits in the scrolling column. Sizes are in PDF points, i.e.
 // at scale 1. Must match the CSS: PAGE_GAP above the first page and below
 // every page.

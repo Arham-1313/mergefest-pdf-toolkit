@@ -7,6 +7,7 @@ import {
   fitPage,
   fitWidth,
   layoutPages,
+  normalizeInitialZoom,
   PAGE_GAP,
   pagesNear,
   restoreAnchor,
@@ -100,9 +101,11 @@ function Viewer({
   title,
   fileName,
   initialPage = 1,
+  initialZoom = "fit-width",
   focusPage = null,
   highlights = [],
   onPageChange,
+  onZoomChange,
   theme = "auto",
   // Whether pages start dimmed. Unset, they're dimmed when the theme is dark.
   // Once the reader uses the toolbar button, their choice is kept instead.
@@ -136,7 +139,11 @@ function Viewer({
       (shownTitle ? COMPACT_WITH_TITLE_BELOW : COMPACT_BELOW) +
         (fillableForm ? FILL_IN_LABEL_WIDTH : 0);
 
-  const [zoom, setZoom] = useState(null);
+  const parsedInitialZoom = normalizeInitialZoom(initialZoom);
+  const isFitWidthMode = parsedInitialZoom === "fit-width";
+  const [zoom, setZoom] = useState(() =>
+    isFitWidthMode ? null : { scale: parsedInitialZoom, origin: parsedInitialZoom },
+  );
   const [scroll, setScroll] = useState({ scrollTop: 0, scrollLeft: 0 });
   const [page, setPage] = useState(1);
   const [gesturePreview, setGesturePreview] = useState(null);
@@ -187,9 +194,12 @@ function Viewer({
     }
   }
 
-  const startScale =
+  const fitScale =
     pageSizes?.length && view.width > 0 ? fitWidth(pageSizes[0].width, view.width) : 1;
-  const activeScale = pageSizes?.length ? (zoom?.scale ?? startScale) : null;
+  const startScale = isFitWidthMode ? fitScale : parsedInitialZoom;
+  const activeScale = pageSizes?.length
+    ? (zoom?.scale ?? (isFitWidthMode ? fitScale : startScale))
+    : null;
   const displayScale = gesturePreview ? gesturePreview.scale : activeScale;
   const layout = useMemo(
     () => (pageSizes && activeScale ? layoutPages(pageSizes, activeScale) : []),
@@ -319,6 +329,7 @@ function Viewer({
     }
     fitAlignPage.current = visible;
     setZoom({ origin: scale, scale });
+    onZoomChange?.(scale);
   }
 
   function recordScroll(el) {
@@ -377,16 +388,18 @@ function Viewer({
         previous.restoreFocus = restoreFocus;
       }
       setZoom({ origin, scale: targetScale });
+      onZoomChange?.(targetScale);
       if (say) announce(`Zoom ${Math.round(targetScale * 100)}%`);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeScale, zoom, layout, viewHeight, changePage, announce],
+    [activeScale, zoom, layout, viewHeight, changePage, announce, onZoomChange],
   );
 
   function handleZoom(next) {
     clearWheelSession();
     pinchSession.current = null;
     setGesturePreview(null);
+    if (!activeScale || next === activeScale) return;
     applyZoomAt(next, { stepToOrigin: true, say: true });
   }
 

@@ -608,6 +608,13 @@ describe("reading position regressions", () => {
     expect(zoomStep(scale, zoomOut(scale), origin)).toBe(0.75);
   });
 
+  it("returns to a non-preset numeric zoom after zoomIn then zoomOut", () => {
+    const origin = 1.37;
+    const up = zoomStep(origin, zoomIn(origin), origin);
+    expect(up).toBe(1.5);
+    expect(zoomStep(up, zoomOut(up), origin)).toBe(origin);
+  });
+
   it("preserves both axes on the last page of 501 mixed pages with integer scrolling", () => {
     const sizes = Array.from({ length: 501 }, (_, i) => (i % 2 ? LANDSCAPE : A4));
     const view = { width: 450, height: 420 };

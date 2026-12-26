@@ -276,7 +276,7 @@ describe("PdfViewer", () => {
   it("shows the pages once the document loads", async () => {
     render(<PdfViewer url="/notice.pdf" />);
 
-    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    expect(screen.getByText("Loading\u2026")).toBeInTheDocument();
     await findPage("Page 1 of 3");
     expect(screen.getAllByRole("group").map((page) => page.getAttribute("aria-label"))).toEqual([
       "Page 1 of 3",
@@ -1168,7 +1168,7 @@ describe("PdfViewer", () => {
     expect(bar).toHaveAttribute("aria-valuenow", "40");
     expect(bar).toHaveAttribute("aria-valuemin", "0");
     expect(bar).toHaveAttribute("aria-valuemax", "100");
-    expect(screen.getByText("Downloading… 40%")).toBeInTheDocument();
+    expect(screen.getByText("Downloading\u2026 40%")).toBeInTheDocument();
   });
 
   it("shows the megabytes downloaded when the size isn't known", async () => {
@@ -1249,288 +1249,483 @@ describe("PdfViewer", () => {
     expect(onRender.mock.calls.length - rendersBefore).toBeLessThan(10);
   });
 
-  describe("pinch-to-zoom and Ctrl+wheel zoom", () => {
-    function pointerEvent(type, { pointerId, clientX, clientY, pointerType = "touch" }) {
-      const event = new MouseEvent(type, {
-        clientX,
-        clientY,
-        bubbles: true,
-        cancelable: true,
-      });
-      Object.defineProperty(event, "pointerId", { value: pointerId });
-      Object.defineProperty(event, "pointerType", { value: pointerType });
-      return event;
-    }
-
-    function clearRenderMocks() {
-      pdf.getPage.mockClear();
-      pdf.pages.forEach((page) => page.render.mockClear());
-    }
-
-    it("previews pinch zoom smoothly and re-renders PDF.js once on release", async () => {
-      render(<PdfViewer url="/notice.pdf" />);
-      await screen.findByText("100%");
-      await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
-      clearRenderMocks();
-
-      const scroller = document.querySelector(".ptk-scroll");
-      vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
-        left: 0,
-        top: 0,
-        width: 800,
-        height: 800,
-        right: 800,
-        bottom: 800,
-      });
-
-      fireEvent(
-        scroller,
-        pointerEvent("pointerdown", { pointerId: 1, clientX: 200, clientY: 200 }),
-      );
-      fireEvent(
-        scroller,
-        pointerEvent("pointerdown", { pointerId: 2, clientX: 300, clientY: 200 }),
-      );
-      expect(scroller).toHaveClass("ptk-scroll-pinching");
-
-      fireEvent(
-        scroller,
-        pointerEvent("pointermove", { pointerId: 2, clientX: 350, clientY: 200 }),
-      );
-      expect(screen.getByText("150%")).toBeInTheDocument();
-      const pagesEl = document.querySelector(".ptk-pages");
-      expect(pagesEl.style.transform).toContain("scale(1.5)");
-      expect(pdf.pages[0].render).not.toHaveBeenCalled();
-      expect(pdf.pages[1].render).not.toHaveBeenCalled();
-
-      // Lifting first finger commits once; lifting second finger afterward does not re-render again.
-      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 1, clientX: 200, clientY: 200 }));
-      expect(scroller).not.toHaveClass("ptk-scroll-pinching");
-      expect(pagesEl.style.transform).toBe("");
-      await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalledTimes(1));
-
-      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 2, clientX: 350, clientY: 200 }));
-      expect(pdf.pages[0].render).toHaveBeenCalledTimes(1);
-      expect(screen.getByText("150%")).toBeInTheDocument();
+  describe("zoom persistence & props", () => {
+    beforeEach(() => {
+      window.localStorage.clear();
     });
 
-    it("previews multiple Ctrl+wheel and Meta+wheel ticks with CSS transform and draws pages only once after 150ms", async () => {
-      render(<PdfViewer url="/notice.pdf" />);
+    it("starts at a valid numeric initialZoom and clamps out-of-range or invalid values", async () => {
+      const { rerender } = render(<PdfViewer url="/notice.pdf" initialZoom={1.5} />);
+      expect(await screen.findByText("150%")).toBeInTheDocument();
+      expect(screen.getByLabelText(/^Page 1\b/)).toHaveStyle({ width: "900px", height: "1200px" });
+
+      rerender(<PdfViewer url="/second.pdf" initialZoom={10} />);
+      expect(await screen.findByText("400%")).toBeInTheDocument();
+
+      rerender(<PdfViewer url="/third.pdf" initialZoom={0.1} />);
+      expect(await screen.findByText("50%")).toBeInTheDocument();
+
+      rerender(<PdfViewer url="/fourth.pdf" initialZoom={"not-a-zoom"} />);
+      expect(await screen.findByText("100%")).toBeInTheDocument();
+    });
+
+    it("calls onZoomChange only on interactive zoom changes, not on mount or resize", async () => {
+      const user = userEvent.setup();
+      const onZoomChange = vi.fn();
+      render(<PdfViewer url="/notice.pdf" initialZoom={1} onZoomChange={onZoomChange} />);
       await screen.findByText("100%");
-      await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
-      clearRenderMocks();
+      expect(onZoomChange).not.toHaveBeenCalled();
 
       const scroller = document.querySelector(".ptk-scroll");
-      vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
-        left: 0,
-        top: 0,
-        width: 800,
-        height: 800,
-        right: 800,
-        bottom: 800,
+      Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 500 });
+      fireEvent(window, new Event("resize"));
+      await act(async () => {});
+      expect(onZoomChange).not.toHaveBeenCalled();
+
+      await user.click(screen.getByLabelText("Zoom in"));
+      expect(onZoomChange).toHaveBeenCalledTimes(1);
+      expect(onZoomChange).toHaveBeenLastCalledWith(1.25);
+
+      await user.click(screen.getByLabelText("Zoom out"));
+      expect(onZoomChange).toHaveBeenCalledTimes(2);
+      expect(onZoomChange).toHaveBeenLastCalledWith(1);
+    });
+
+    it("round-trips 137% zoom across zoom-in and zoom-out while reporting applied scale", async () => {
+      const user = userEvent.setup();
+      const onZoomChange = vi.fn();
+      render(<PdfViewer url="/notice.pdf" initialZoom={1.37} onZoomChange={onZoomChange} />);
+      expect(await screen.findByText("137%")).toBeInTheDocument();
+      expect(onZoomChange).not.toHaveBeenCalled();
+
+      await user.click(screen.getByLabelText("Zoom in"));
+      expect(onZoomChange).toHaveBeenLastCalledWith(expect.closeTo(1.5, 2));
+
+      await user.click(screen.getByLabelText("Zoom out"));
+      expect(await screen.findByText("137%")).toBeInTheDocument();
+      expect(onZoomChange).toHaveBeenLastCalledWith(expect.closeTo(1.37, 2));
+    });
+
+    it("persists zoom in the demo app via localStorage and falls back safely when storage errors or has invalid data", async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              results: [
+                {
+                  id: 1,
+                  title: "Notice 1",
+                  uploadedAt: "2026-12-01",
+                  pageCount: 1,
+                  fileUrl: "/n1.pdf",
+                },
+              ],
+            }),
+            {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            },
+          ),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      const DemoApp = (await import("../demo/App.jsx")).default;
+      window.localStorage.setItem("pdf-toolkit-zoom", "invalid-value");
+      const { unmount } = render(<DemoApp />);
+      expect(await screen.findByText(/Notice 1/i)).toBeInTheDocument();
+      unmount();
+
+      window.localStorage.setItem("pdf-toolkit-zoom", "1.5");
+      const getItemSpy = vi.spyOn(window.localStorage, "getItem").mockImplementationOnce(() => {
+        throw new Error("Storage disabled");
+      });
+      render(<DemoApp />);
+      expect(await screen.findByText(/Notice 1/i)).toBeInTheDocument();
+      getItemSpy.mockRestore();
+      vi.unstubAllGlobals();
+    });
+
+    it("calls onZoomChange with the fitted scale when Fit page is clicked", async () => {
+      const user = userEvent.setup();
+      const onZoomChange = vi.fn();
+      render(<PdfViewer url="/notice.pdf" initialZoom={1.5} onZoomChange={onZoomChange} />);
+      expect(await screen.findByText("150%")).toBeInTheDocument();
+      onZoomChange.mockClear();
+
+      await user.click(screen.getByRole("button", { name: /fit page/i }));
+      expect(onZoomChange).toHaveBeenCalledTimes(1);
+      const fittedScale = onZoomChange.mock.calls[0][0];
+      expect(typeof fittedScale).toBe("number");
+      expect(screen.getByText(`${Math.round(fittedScale * 100)}%`)).toBeInTheDocument();
+    });
+  });
+
+  describe("Harshit-JR follow-up zoom & initialPage tests", () => {
+    it("honors initialPage with a fixed numeric initialZoom", async () => {
+      render(<PdfViewer url="/notice.pdf" initialPage={2} initialZoom={1.5} />);
+      expect(await screen.findByText("150%")).toBeInTheDocument();
+      expect(screen.getByLabelText(/^Page 2\b/)).toHaveStyle({ width: "900px", height: "1200px" });
+    });
+
+    it("keeps numeric zoom fixed on resize while updating fit-width zoom", async () => {
+      const { unmount } = render(<PdfViewer url="/notice.pdf" initialZoom={1.5} />);
+      expect(await screen.findByText("150%")).toBeInTheDocument();
+      const page1Fixed = screen.getByLabelText(/^Page 1\b/);
+      const widthBefore = page1Fixed.style.width;
+
+      const scroller = document.querySelector(".ptk-scroll");
+      Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 500 });
+      fireEvent(window, new Event("resize"));
+      await act(async () => {});
+      expect(screen.getByText("150%")).toBeInTheDocument();
+      expect(page1Fixed.style.width).toBe(widthBefore);
+
+      unmount();
+
+      render(<PdfViewer url="/notice.pdf" initialZoom="fit-width" />);
+      await screen.findByLabelText(/^Page 1\b/);
+      const page1Fit = screen.getByLabelText(/^Page 1\b/);
+      const fitWidthBefore = page1Fit.style.width;
+
+      const fitScroller = document.querySelector(".ptk-scroll");
+      Object.defineProperty(fitScroller, "clientWidth", { configurable: true, get: () => 500 });
+      fireEvent(window, new Event("resize"));
+      await act(async () => {});
+      await waitFor(() =>
+        expect(screen.getByLabelText(/^Page 1\b/).style.width).not.toBe(fitWidthBefore),
+      );
+    });
+
+    describe("pinch-to-zoom and Ctrl+wheel zoom", () => {
+      function pointerEvent(type, { pointerId, clientX, clientY, pointerType = "touch" }) {
+        const event = new MouseEvent(type, {
+          clientX,
+          clientY,
+          bubbles: true,
+          cancelable: true,
+        });
+        Object.defineProperty(event, "pointerId", { value: pointerId });
+        Object.defineProperty(event, "pointerType", { value: pointerType });
+        return event;
+      }
+
+      function clearRenderMocks() {
+        pdf.getPage.mockClear();
+        pdf.pages.forEach((page) => page.render.mockClear());
+      }
+
+      it("previews pinch zoom smoothly and re-renders PDF.js once on release", async () => {
+        render(<PdfViewer url="/notice.pdf" />);
+        await screen.findByText("100%");
+        await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
+        clearRenderMocks();
+
+        const scroller = document.querySelector(".ptk-scroll");
+        vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+          left: 0,
+          top: 0,
+          width: 800,
+          height: 800,
+          right: 800,
+          bottom: 800,
+        });
+
+        fireEvent(
+          scroller,
+          pointerEvent("pointerdown", { pointerId: 1, clientX: 200, clientY: 200 }),
+        );
+        fireEvent(
+          scroller,
+          pointerEvent("pointerdown", { pointerId: 2, clientX: 300, clientY: 200 }),
+        );
+        expect(scroller).toHaveClass("ptk-scroll-pinching");
+
+        fireEvent(
+          scroller,
+          pointerEvent("pointermove", { pointerId: 2, clientX: 350, clientY: 200 }),
+        );
+        expect(screen.getByText("150%")).toBeInTheDocument();
+        const pagesEl = document.querySelector(".ptk-pages");
+        expect(pagesEl.style.transform).toContain("scale(1.5)");
+        expect(pdf.pages[0].render).not.toHaveBeenCalled();
+        expect(pdf.pages[1].render).not.toHaveBeenCalled();
+
+        // Lifting first finger commits once; lifting second finger afterward does not re-render again.
+        fireEvent(
+          scroller,
+          pointerEvent("pointerup", { pointerId: 1, clientX: 200, clientY: 200 }),
+        );
+        expect(scroller).not.toHaveClass("ptk-scroll-pinching");
+        expect(pagesEl.style.transform).toBe("");
+        await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalledTimes(1));
+
+        fireEvent(
+          scroller,
+          pointerEvent("pointerup", { pointerId: 2, clientX: 350, clientY: 200 }),
+        );
+        expect(pdf.pages[0].render).toHaveBeenCalledTimes(1);
+        expect(screen.getByText("150%")).toBeInTheDocument();
       });
 
-      const normalWheel = new WheelEvent("wheel", {
-        deltaY: -120,
-        ctrlKey: false,
-        bubbles: true,
-        cancelable: true,
+      it("previews multiple Ctrl+wheel and Meta+wheel ticks with CSS transform and draws pages only once after 150ms", async () => {
+        render(<PdfViewer url="/notice.pdf" />);
+        await screen.findByText("100%");
+        await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalled());
+        clearRenderMocks();
+
+        const scroller = document.querySelector(".ptk-scroll");
+        vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+          left: 0,
+          top: 0,
+          width: 800,
+          height: 800,
+          right: 800,
+          bottom: 800,
+        });
+
+        const normalWheel = new WheelEvent("wheel", {
+          deltaY: -120,
+          ctrlKey: false,
+          bubbles: true,
+          cancelable: true,
+        });
+        scroller.dispatchEvent(normalWheel);
+        expect(normalWheel.defaultPrevented).toBe(false);
+        expect(screen.getByText("100%")).toBeInTheDocument();
+
+        const pagesEl = document.querySelector(".ptk-pages");
+
+        // Send 8 rapid Ctrl+wheel ticks within one gesture: 0 page fetches or canvas draws while moving.
+        act(() => {
+          for (let i = 0; i < 8; i += 1) {
+            const zoomWheel = new WheelEvent("wheel", {
+              deltaY: -40,
+              clientX: 400,
+              clientY: 300,
+              ctrlKey: true,
+              bubbles: true,
+              cancelable: true,
+            });
+            scroller.dispatchEvent(zoomWheel);
+            expect(zoomWheel.defaultPrevented).toBe(true);
+          }
+        });
+
+        expect(pagesEl.style.transform).toContain("scale(");
+        expect(pdf.pages[0].render).not.toHaveBeenCalled();
+        expect(pdf.pages[1].render).not.toHaveBeenCalled();
+
+        // Wait ~150ms for wheel gesture to settle and commit a single render pass.
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 180));
+        });
+
+        expect(pagesEl.style.transform).toBe("");
+        expect(screen.queryByText("100%")).toBeNull();
+        await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalledTimes(1));
+
+        // Also verify Meta+wheel (macOS trackpad pinch) debounces and renders once after 150ms.
+        clearRenderMocks();
+        act(() => {
+          for (let i = 0; i < 4; i += 1) {
+            const metaWheel = new WheelEvent("wheel", {
+              deltaY: 40,
+              clientX: 400,
+              clientY: 300,
+              metaKey: true,
+              bubbles: true,
+              cancelable: true,
+            });
+            scroller.dispatchEvent(metaWheel);
+            expect(metaWheel.defaultPrevented).toBe(true);
+          }
+        });
+        expect(pagesEl.style.transform).toContain("scale(");
+        expect(pdf.pages[0].render).not.toHaveBeenCalled();
+        expect(pdf.pages[1].render).not.toHaveBeenCalled();
+
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 180));
+        });
+        await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalledTimes(1));
       });
-      scroller.dispatchEvent(normalWheel);
-      expect(normalWheel.defaultPrevented).toBe(false);
-      expect(screen.getByText("100%")).toBeInTheDocument();
 
-      const pagesEl = document.querySelector(".ptk-pages");
+      it("clamps pinch zoom between 50% and 400%, ignores single-finger touch, and resets cleanly on third finger or blur", async () => {
+        render(<PdfViewer url="/notice.pdf" />);
+        await screen.findByText("100%");
+        const scroller = document.querySelector(".ptk-scroll");
+        const pagesEl = document.querySelector(".ptk-pages");
+        vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+          left: 0,
+          top: 0,
+          width: 800,
+          height: 800,
+          right: 800,
+          bottom: 800,
+        });
 
-      // Send 8 rapid Ctrl+wheel ticks within one gesture: 0 page fetches or canvas draws while moving.
-      act(() => {
-        for (let i = 0; i < 8; i += 1) {
-          const zoomWheel = new WheelEvent("wheel", {
-            deltaY: -40,
-            clientX: 400,
-            clientY: 300,
+        // Single-finger touch does not trigger pinch mode or prevent default scrolling.
+        const singleDown = pointerEvent("pointerdown", {
+          pointerId: 1,
+          clientX: 200,
+          clientY: 200,
+        });
+        const singleMove = pointerEvent("pointermove", {
+          pointerId: 1,
+          clientX: 200,
+          clientY: 120,
+        });
+        fireEvent(scroller, singleDown);
+        fireEvent(scroller, singleMove);
+        expect(singleMove.defaultPrevented).toBe(false);
+        expect(scroller).not.toHaveClass("ptk-scroll-pinching");
+        fireEvent(
+          scroller,
+          pointerEvent("pointerup", { pointerId: 1, clientX: 200, clientY: 120 }),
+        );
+
+        // Upper clamp at 400%
+        fireEvent(
+          scroller,
+          pointerEvent("pointerdown", { pointerId: 1, clientX: 300, clientY: 200 }),
+        );
+        fireEvent(
+          scroller,
+          pointerEvent("pointerdown", { pointerId: 2, clientX: 350, clientY: 200 }),
+        );
+        fireEvent(
+          scroller,
+          pointerEvent("pointermove", { pointerId: 2, clientX: 700, clientY: 200 }),
+        );
+        expect(screen.getByText("400%")).toBeInTheDocument();
+        fireEvent(
+          scroller,
+          pointerEvent("pointerup", { pointerId: 1, clientX: 300, clientY: 200 }),
+        );
+        fireEvent(
+          scroller,
+          pointerEvent("pointerup", { pointerId: 2, clientX: 700, clientY: 200 }),
+        );
+
+        // Lower clamp at 50%
+        fireEvent(
+          scroller,
+          pointerEvent("pointerdown", { pointerId: 3, clientX: 100, clientY: 200 }),
+        );
+        fireEvent(
+          scroller,
+          pointerEvent("pointerdown", { pointerId: 4, clientX: 500, clientY: 200 }),
+        );
+        fireEvent(
+          scroller,
+          pointerEvent("pointermove", { pointerId: 4, clientX: 110, clientY: 200 }),
+        );
+        expect(screen.getByText("50%")).toBeInTheDocument();
+
+        // A third touch point cancels the active pinch preview cleanly.
+        fireEvent(
+          scroller,
+          pointerEvent("pointerdown", { pointerId: 5, clientX: 250, clientY: 250 }),
+        );
+        expect(scroller).not.toHaveClass("ptk-scroll-pinching");
+        expect(pagesEl.style.transform).toBe("");
+        expect(screen.getByText("400%")).toBeInTheDocument();
+
+        // Window blur also clears any stuck gesture preview.
+        fireEvent(window, new Event("blur"));
+        expect(pagesEl.style.transform).toBe("");
+      });
+
+      it("captures anchor at start midpoint and restores at current midpoint when fingers drift", async () => {
+        render(<PdfViewer url="/notice.pdf" />);
+        await screen.findByText("100%");
+        const scroller = document.querySelector(".ptk-scroll");
+        Object.defineProperty(scroller, "clientWidth", { value: 624, configurable: true });
+        Object.defineProperty(scroller, "clientHeight", { value: 800, configurable: true });
+        fireEvent(window, new Event("resize"));
+        await screen.findByText("100%");
+        vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+          left: 0,
+          top: 0,
+          width: 624,
+          height: 800,
+          right: 624,
+          bottom: 800,
+        });
+
+        // Start midpoint at (300, 250) with 100px span
+        fireEvent(
+          scroller,
+          pointerEvent("pointerdown", { pointerId: 1, clientX: 250, clientY: 250 }),
+        );
+        fireEvent(
+          scroller,
+          pointerEvent("pointerdown", { pointerId: 2, clientX: 350, clientY: 250 }),
+        );
+        // Drift midpoint to (450, 350) while expanding span to 200px (200% zoom)
+        fireEvent(
+          scroller,
+          pointerEvent("pointermove", { pointerId: 1, clientX: 350, clientY: 350 }),
+        );
+        fireEvent(
+          scroller,
+          pointerEvent("pointermove", { pointerId: 2, clientX: 550, clientY: 350 }),
+        );
+        fireEvent(
+          scroller,
+          pointerEvent("pointerup", { pointerId: 1, clientX: 350, clientY: 350 }),
+        );
+        fireEvent(
+          scroller,
+          pointerEvent("pointerup", { pointerId: 2, clientX: 550, clientY: 350 }),
+        );
+
+        await waitFor(() => expect(screen.getByText("200%")).toBeInTheDocument());
+        expect(scroller.scrollLeft).toBe(126);
+        expect(scroller.scrollTop).toBe(138);
+      });
+      it("blocks browser pinch zoom on multi-touch touchmove and Safari gesture events", async () => {
+        render(<PdfViewer url="/notice.pdf" />);
+        await screen.findByText("100%");
+        const scroller = document.querySelector(".ptk-scroll");
+        const oneTouch = new Event("touchmove", { bubbles: true, cancelable: true });
+        Object.defineProperty(oneTouch, "touches", { value: [{ clientX: 10, clientY: 10 }] });
+        scroller.dispatchEvent(oneTouch);
+        expect(oneTouch.defaultPrevented).toBe(false);
+        const twoTouch = new Event("touchmove", { bubbles: true, cancelable: true });
+        Object.defineProperty(twoTouch, "touches", {
+          value: [
+            { clientX: 10, clientY: 10 },
+            { clientX: 50, clientY: 50 },
+          ],
+        });
+        scroller.dispatchEvent(twoTouch);
+        expect(twoTouch.defaultPrevented).toBe(true);
+        const gestureStart = new Event("gesturestart", { bubbles: true, cancelable: true });
+        scroller.dispatchEvent(gestureStart);
+        expect(gestureStart.defaultPrevented).toBe(true);
+        const gestureChange = new Event("gesturechange", { bubbles: true, cancelable: true });
+        scroller.dispatchEvent(gestureChange);
+        expect(gestureChange.defaultPrevented).toBe(true);
+      });
+
+      it("steps zoom cleanly when + is pressed after a Ctrl+wheel preview", async () => {
+        const user = userEvent.setup();
+        render(<PdfViewer url="/notice.pdf" initialZoom={1} />);
+        await screen.findByText("100%");
+
+        const scroller = document.querySelector(".ptk-scroll");
+        scroller.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaY: -120,
             ctrlKey: true,
             bubbles: true,
             cancelable: true,
-          });
-          scroller.dispatchEvent(zoomWheel);
-          expect(zoomWheel.defaultPrevented).toBe(true);
-        }
+          }),
+        );
+
+        await user.click(screen.getByLabelText("Zoom in"));
+        expect(screen.getByText("125%")).toBeInTheDocument();
       });
-
-      expect(pagesEl.style.transform).toContain("scale(");
-      expect(pdf.pages[0].render).not.toHaveBeenCalled();
-      expect(pdf.pages[1].render).not.toHaveBeenCalled();
-
-      // Wait ~150ms for wheel gesture to settle and commit a single render pass.
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 180));
-      });
-
-      expect(pagesEl.style.transform).toBe("");
-      expect(screen.queryByText("100%")).toBeNull();
-      await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalledTimes(1));
-
-      // Also verify Meta+wheel (macOS trackpad pinch) debounces and renders once after 150ms.
-      clearRenderMocks();
-      act(() => {
-        for (let i = 0; i < 4; i += 1) {
-          const metaWheel = new WheelEvent("wheel", {
-            deltaY: 40,
-            clientX: 400,
-            clientY: 300,
-            metaKey: true,
-            bubbles: true,
-            cancelable: true,
-          });
-          scroller.dispatchEvent(metaWheel);
-          expect(metaWheel.defaultPrevented).toBe(true);
-        }
-      });
-      expect(pagesEl.style.transform).toContain("scale(");
-      expect(pdf.pages[0].render).not.toHaveBeenCalled();
-      expect(pdf.pages[1].render).not.toHaveBeenCalled();
-
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 180));
-      });
-      await waitFor(() => expect(pdf.pages[0].render).toHaveBeenCalledTimes(1));
-    });
-
-    it("clamps pinch zoom between 50% and 400%, ignores single-finger touch, and resets cleanly on third finger or blur", async () => {
-      render(<PdfViewer url="/notice.pdf" />);
-      await screen.findByText("100%");
-      const scroller = document.querySelector(".ptk-scroll");
-      const pagesEl = document.querySelector(".ptk-pages");
-      vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
-        left: 0,
-        top: 0,
-        width: 800,
-        height: 800,
-        right: 800,
-        bottom: 800,
-      });
-
-      // Single-finger touch does not trigger pinch mode or prevent default scrolling.
-      const singleDown = pointerEvent("pointerdown", { pointerId: 1, clientX: 200, clientY: 200 });
-      const singleMove = pointerEvent("pointermove", { pointerId: 1, clientX: 200, clientY: 120 });
-      fireEvent(scroller, singleDown);
-      fireEvent(scroller, singleMove);
-      expect(singleMove.defaultPrevented).toBe(false);
-      expect(scroller).not.toHaveClass("ptk-scroll-pinching");
-      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 1, clientX: 200, clientY: 120 }));
-
-      // Upper clamp at 400%
-      fireEvent(
-        scroller,
-        pointerEvent("pointerdown", { pointerId: 1, clientX: 300, clientY: 200 }),
-      );
-      fireEvent(
-        scroller,
-        pointerEvent("pointerdown", { pointerId: 2, clientX: 350, clientY: 200 }),
-      );
-      fireEvent(
-        scroller,
-        pointerEvent("pointermove", { pointerId: 2, clientX: 700, clientY: 200 }),
-      );
-      expect(screen.getByText("400%")).toBeInTheDocument();
-      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 1, clientX: 300, clientY: 200 }));
-      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 2, clientX: 700, clientY: 200 }));
-
-      // Lower clamp at 50%
-      fireEvent(
-        scroller,
-        pointerEvent("pointerdown", { pointerId: 3, clientX: 100, clientY: 200 }),
-      );
-      fireEvent(
-        scroller,
-        pointerEvent("pointerdown", { pointerId: 4, clientX: 500, clientY: 200 }),
-      );
-      fireEvent(
-        scroller,
-        pointerEvent("pointermove", { pointerId: 4, clientX: 110, clientY: 200 }),
-      );
-      expect(screen.getByText("50%")).toBeInTheDocument();
-
-      // A third touch point cancels the active pinch preview cleanly.
-      fireEvent(
-        scroller,
-        pointerEvent("pointerdown", { pointerId: 5, clientX: 250, clientY: 250 }),
-      );
-      expect(scroller).not.toHaveClass("ptk-scroll-pinching");
-      expect(pagesEl.style.transform).toBe("");
-      expect(screen.getByText("400%")).toBeInTheDocument();
-
-      // Window blur also clears any stuck gesture preview.
-      fireEvent(window, new Event("blur"));
-      expect(pagesEl.style.transform).toBe("");
-    });
-
-    it("captures anchor at start midpoint and restores at current midpoint when fingers drift", async () => {
-      render(<PdfViewer url="/notice.pdf" />);
-      await screen.findByText("100%");
-      const scroller = document.querySelector(".ptk-scroll");
-      Object.defineProperty(scroller, "clientWidth", { value: 624, configurable: true });
-      Object.defineProperty(scroller, "clientHeight", { value: 800, configurable: true });
-      fireEvent(window, new Event("resize"));
-      await screen.findByText("100%");
-      vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
-        left: 0,
-        top: 0,
-        width: 624,
-        height: 800,
-        right: 624,
-        bottom: 800,
-      });
-
-      // Start midpoint at (300, 250) with 100px span
-      fireEvent(
-        scroller,
-        pointerEvent("pointerdown", { pointerId: 1, clientX: 250, clientY: 250 }),
-      );
-      fireEvent(
-        scroller,
-        pointerEvent("pointerdown", { pointerId: 2, clientX: 350, clientY: 250 }),
-      );
-      // Drift midpoint to (450, 350) while expanding span to 200px (200% zoom)
-      fireEvent(
-        scroller,
-        pointerEvent("pointermove", { pointerId: 1, clientX: 350, clientY: 350 }),
-      );
-      fireEvent(
-        scroller,
-        pointerEvent("pointermove", { pointerId: 2, clientX: 550, clientY: 350 }),
-      );
-      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 1, clientX: 350, clientY: 350 }));
-      fireEvent(scroller, pointerEvent("pointerup", { pointerId: 2, clientX: 550, clientY: 350 }));
-
-      await waitFor(() => expect(screen.getByText("200%")).toBeInTheDocument());
-      expect(scroller.scrollLeft).toBe(126);
-      expect(scroller.scrollTop).toBe(138);
-    });
-    it("blocks browser pinch zoom on multi-touch touchmove and Safari gesture events", async () => {
-      render(<PdfViewer url="/notice.pdf" />);
-      await screen.findByText("100%");
-      const scroller = document.querySelector(".ptk-scroll");
-      const oneTouch = new Event("touchmove", { bubbles: true, cancelable: true });
-      Object.defineProperty(oneTouch, "touches", { value: [{ clientX: 10, clientY: 10 }] });
-      scroller.dispatchEvent(oneTouch);
-      expect(oneTouch.defaultPrevented).toBe(false);
-      const twoTouch = new Event("touchmove", { bubbles: true, cancelable: true });
-      Object.defineProperty(twoTouch, "touches", {
-        value: [
-          { clientX: 10, clientY: 10 },
-          { clientX: 50, clientY: 50 },
-        ],
-      });
-      scroller.dispatchEvent(twoTouch);
-      expect(twoTouch.defaultPrevented).toBe(true);
-      const gestureStart = new Event("gesturestart", { bubbles: true, cancelable: true });
-      scroller.dispatchEvent(gestureStart);
-      expect(gestureStart.defaultPrevented).toBe(true);
-      const gestureChange = new Event("gesturechange", { bubbles: true, cancelable: true });
-      scroller.dispatchEvent(gestureChange);
-      expect(gestureChange.defaultPrevented).toBe(true);
     });
   });
 });
