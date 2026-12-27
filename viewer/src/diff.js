@@ -336,13 +336,142 @@ function boxJaccard(aBoxes, bBoxes) {
   return union === 0 ? 0 : inter / union;
 }
 
+// Group words in reading order, keeping their original boxes for the highlights.
+function groupLines(tokens) {
+  const lines = [];
+  let boxes = [];
+  function flushLine() {
+    if (boxes.length > 0) {
+      lines.push({ text: boxes.map((box) => box.text).join(" "), boxes });
+      boxes = [];
+    }
+  }
+
+  for (const token of tokens) {
+    if (boxes.length > 0 && isNextLine(boxes[boxes.length - 1], token)) flushLine();
+    boxes.push(token);
+  }
+  flushLine();
+  return lines;
+}
+
+// If even the bounded line diff runs out of edits, pair occurrences of equal
+// lines and keep a longest increasing subsequence of their new positions.
+// This finds ordered anchors in O(L log L) time and O(L) space, even with repeats.
+function orderedLineMatches(oldLines, newLines) {
+  const positions = new Map();
+  for (let i = 0; i < newLines.length; i += 1) {
+    const text = newLines[i].text;
+    if (!positions.has(text)) positions.set(text, { indices: [], next: 0 });
+    positions.get(text).indices.push(i);
+  }
+
+  const matches = [];
+  const previous = [];
+  const tails = [];
+  for (let oldIndex = 0; oldIndex < oldLines.length; oldIndex += 1) {
+    const entry = positions.get(oldLines[oldIndex].text);
+    if (!entry || entry.next === entry.indices.length) continue;
+    const newIndex = entry.indices[entry.next++];
+
+    let low = 0;
+    let high = tails.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (matches[tails[mid]].newIndex < newIndex) low = mid + 1;
+      else high = mid;
+    }
+    previous.push(low > 0 ? tails[low - 1] : -1);
+    tails[low] = matches.length;
+    matches.push({ oldIndex, newIndex });
+  }
+
+  const ordered = [];
+  for (let i = tails.length > 0 ? tails[tails.length - 1] : -1; i >= 0; i = previous[i]) {
+    ordered.push(matches[i]);
+  }
+  return ordered.reverse();
+}
+
+function diffLines(oldWords, newWords) {
+  const oldLines = groupLines(oldWords);
+  const newLines = groupLines(newWords);
+  const sameLine = (a, b) => a.text === b.text;
+
+  // Trim whole matching lines rather than the word-level prefix/suffix, so a
+  // partially changed line always has all of its original boxes highlighted.
+  let prefix = 0;
+  while (
+    prefix < oldLines.length &&
+    prefix < newLines.length &&
+    sameLine(oldLines[prefix], newLines[prefix])
+  ) {
+    prefix += 1;
+  }
+  let suffix = 0;
+  while (
+    suffix < oldLines.length - prefix &&
+    suffix < newLines.length - prefix &&
+    sameLine(oldLines[oldLines.length - 1 - suffix], newLines[newLines.length - 1 - suffix])
+  ) {
+    suffix += 1;
+  }
+
+  const oldMid = oldLines.slice(prefix, oldLines.length - suffix);
+  const newMid = newLines.slice(prefix, newLines.length - suffix);
+  const ops = myersDiff(oldMid, newMid, sameLine);
+  const matches =
+    ops === null ? orderedLineMatches(oldMid, newMid) : ops.filter((op) => op.type === "equal");
+
+  const changes = [];
+  let oldStart = 0;
+  let newStart = 0;
+  function addGap(oldEnd, newEnd) {
+    if (oldStart === oldEnd && newStart === newEnd) return;
+    changes.push({
+      oldBoxes: oldMid.slice(oldStart, oldEnd).flatMap((line) => line.boxes),
+      newBoxes: newMid.slice(newStart, newEnd).flatMap((line) => line.boxes),
+    });
+  }
+  for (const { oldIndex, newIndex } of matches) {
+    addGap(oldIndex, newIndex);
+    oldStart = oldIndex + 1;
+    newStart = newIndex + 1;
+  }
+  addGap(oldMid.length, newMid.length);
+  return changes;
+}
+
+function summarizeChanges(rawChanges, similarity) {
+  const changes = [];
+  const summary = { added: 0, removed: 0, changed: 0 };
+  for (const c of rawChanges) {
+    let type = "changed";
+    if (c.oldBoxes.length === 0) type = "added";
+    else if (c.newBoxes.length === 0) type = "removed";
+
+    summary[type] += 1;
+    changes.push({
+      id: changes.length + 1,
+      type,
+      oldBoxes: c.oldBoxes,
+      newBoxes: c.newBoxes,
+      oldPage: c.oldBoxes[0] ? c.oldBoxes[0].page : null,
+      newPage: c.newBoxes[0] ? c.newBoxes[0].page : null,
+    });
+  }
+  return { status: "ok", similarity, changes, summary };
+}
+
 export function diffTokens(rawOldTokens, rawNewTokens) {
   const repeated = new Set([
     ...collectRepeatedMarginLines(rawOldTokens),
     ...collectRepeatedMarginLines(rawNewTokens),
   ]);
-  const oldTokens = normalizeHyphenatedTokens(filterRepeatedHeadersFooters(rawOldTokens, repeated));
-  const newTokens = normalizeHyphenatedTokens(filterRepeatedHeadersFooters(rawNewTokens, repeated));
+  const oldWords = filterRepeatedHeadersFooters(rawOldTokens, repeated);
+  const newWords = filterRepeatedHeadersFooters(rawNewTokens, repeated);
+  const oldTokens = normalizeHyphenatedTokens(oldWords);
+  const newTokens = normalizeHyphenatedTokens(newWords);
   if (oldTokens.length === 0 || newTokens.length === 0) {
     return {
       status: "scanned",
@@ -386,28 +515,7 @@ export function diffTokens(rawOldTokens, rawNewTokens) {
   const newMid = newTokens.slice(prefix, newTokens.length - suffix);
   const midOps = myersDiff(oldMid, newMid, sameWord);
   if (midOps === null) {
-    const oldBoxes = oldTokens
-      .slice(prefix, oldTokens.length - suffix)
-      .flatMap((t) => t.parts || [t]);
-    const newBoxes = newTokens
-      .slice(prefix, newTokens.length - suffix)
-      .flatMap((t) => t.parts || [t]);
-    return {
-      status: "ok",
-      similarity,
-      truncated: true,
-      changes: [
-        {
-          id: 1,
-          type: "changed",
-          oldBoxes,
-          newBoxes,
-          oldPage: oldBoxes[0] ? oldBoxes[0].page : null,
-          newPage: newBoxes[0] ? newBoxes[0].page : null,
-        },
-      ],
-      summary: { added: 0, removed: 0, changed: 1 },
-    };
+    return { ...summarizeChanges(diffLines(oldWords, newWords), similarity), truncated: true };
   }
 
   // Group contiguous edits, merging edits separated by <= MERGE_GAP_WORDS equal words.
@@ -473,24 +581,8 @@ export function diffTokens(rawOldTokens, rawNewTokens) {
     }
   }
 
-  const changes = [];
-  const summary = { added: 0, removed: 0, changed: 0 };
-  for (const c of rawChanges) {
-    if (movedSet.has(c)) continue;
-    let type = "changed";
-    if (c.oldBoxes.length === 0) type = "added";
-    else if (c.newBoxes.length === 0) type = "removed";
-
-    summary[type] += 1;
-    changes.push({
-      id: changes.length + 1,
-      type,
-      oldBoxes: c.oldBoxes,
-      newBoxes: c.newBoxes,
-      oldPage: c.oldBoxes[0] ? c.oldBoxes[0].page : null,
-      newPage: c.newBoxes[0] ? c.newBoxes[0].page : null,
-    });
-  }
-
-  return { status: "ok", similarity, changes, summary };
+  return summarizeChanges(
+    rawChanges.filter((c) => !movedSet.has(c)),
+    similarity,
+  );
 }
