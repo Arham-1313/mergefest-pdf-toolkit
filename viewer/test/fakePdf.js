@@ -2,8 +2,9 @@ import { vi } from "vitest";
 
 // Just enough of PDF.js's document and page objects for the components.
 // `info` and `xmp` are what getMetadata() returns: the document info
-// dictionary and the XMP metadata, e.g. { "dc:title": "..." }.
-export function fakePdf(sizes, { info = {}, xmp = null } = {}) {
+// dictionary and the XMP metadata, e.g. { "dc:title": "..." }. `outline` is what
+// getOutline() returns: PDF.js's entries, each with a title, a dest or url, and items.
+export function fakePdf(sizes, { info = {}, xmp = null, outline } = {}) {
   const pages = sizes.map(({ width, height, text = "", annotations = [] }) => ({
     getViewport: ({ scale }) => ({
       width: width * scale,
@@ -31,6 +32,8 @@ export function fakePdf(sizes, { info = {}, xmp = null } = {}) {
     numPages: pages.length,
     pages,
     getPage: vi.fn(async (number) => pages[number - 1]),
+    // Only a PDF with an `outline` answers, as a PDF that has none doesn't change anything else.
+    ...(outline === undefined ? {} : { getOutline: vi.fn(async () => outline) }),
     getMetadata: vi.fn(async () => ({
       info,
       metadata: xmp ? { get: (name) => xmp[name] ?? null } : null,

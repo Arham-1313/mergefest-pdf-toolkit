@@ -1588,6 +1588,171 @@ def linked_notice():
         labelled=False,
     )
 
+def outlined_notice():
+    """A handbook with an outline, which a PDF reader shows as a table of
+    contents beside the pages: five chapters, most with sections, and one
+    section with two more under it."""
+    pdf = Notice("Office of the Dean of Students")
+    chapters = [
+        (
+            "Hostel allotment",
+            [
+                (
+                    "Who can apply",
+                    (
+                        "Every registered student can apply. First-year students are allotted rooms "
+                        "after the counselling list is published; others apply on the hostel portal "
+                        "between 1 and 10 July."
+                    ),
+                    [],
+                ),
+                (
+                    "Documents to bring",
+                    (
+                        "Bring the institute identity card, the fee receipt and one passport-size "
+                        "photograph on the day of reporting. Allotment is cancelled if the documents "
+                        "are not shown within seven days."
+                    ),
+                    [],
+                ),
+            ],
+        ),
+        (
+            "Mess rules",
+            [
+                (
+                    "Meal timings",
+                    (
+                        "Breakfast is served from 7:30 to 9:30, lunch from 12:30 to 14:30 and dinner "
+                        "from 19:30 to 21:30. The mess is closed between meals."
+                    ),
+                    [],
+                ),
+                (
+                    "Guests and extra meals",
+                    (
+                        "A guest meal needs a coupon bought before 18:00 the day before. Extra "
+                        "items are paid for at the counter on the day."
+                    ),
+                    [],
+                ),
+                (
+                    "Rebate for absence",
+                    (
+                        "A student away for five or more days in a row may ask for a rebate on the "
+                        "mess bill. The request must reach the mess secretary before leaving."
+                    ),
+                    [],
+                ),
+            ],
+        ),
+        (
+            "Leave rules",
+            [
+                (
+                    "Short leave",
+                    (
+                        "Leave of up to three nights needs the warden's approval on the hostel "
+                        "portal at least one day ahead."
+                    ),
+                    [],
+                ),
+                (
+                    "Long leave",
+                    (
+                        "Leave of more than three nights needs the warden's approval and a letter "
+                        "from a parent or guardian."
+                    ),
+                    [
+                        (
+                            "Medical leave",
+                            (
+                                "A medical certificate from the institute hospital, or from "
+                                "the treating doctor, must be shown on return."
+                            ),
+                        ),
+                        (
+                            "Home leave",
+                            (
+                                "The room is not reallotted while a student is on approved home "
+                                "leave. The key is left with the warden."
+                            ),
+                        ),
+                    ],
+                ),
+                (
+                    "Leave without permission",
+                    (
+                        "A student found away without approval is fined Rs. 500 for each night, "
+                        "and a repeat is reported to the Dean of Students."
+                    ),
+                    [],
+                ),
+            ],
+        ),
+        (
+            "Fees and dues",
+            [
+                (
+                    "Room rent and deposit",
+                    (
+                        "Room rent is paid with the semester fee. The one-time deposit of Rs. 5,000 "
+                        "is returned after the no-dues certificate is issued."
+                    ),
+                    [],
+                ),
+                (
+                    "Late payment",
+                    "A fine of Rs. 100 a week is charged on dues unpaid after the last date.",
+                    [],
+                ),
+            ],
+        ),
+        (
+            "Complaints",
+            [
+                (
+                    "Where to complain",
+                    (
+                        "Complaints about rooms, the mess or other residents go to the warden. "
+                        "If nothing is done in a week, write to the Dean of Students."
+                    ),
+                    [],
+                ),
+            ],
+        ),
+    ]
+    for number, (chapter, sections) in enumerate(chapters):
+        pdf.add_page()
+        if number == 0:
+            pdf.ref_line("DOSW/2026/HOS/7", "26 December 2026")
+            pdf.heading("Hostel and mess handbook 2026-27")
+        pdf.start_section(chapter, level=0)
+        pdf.set_font("Helvetica", "B", 14)
+        pdf.cell(0, 9, chapter, new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(2)
+        for name, text, parts in sections:
+            pdf.start_section(name, level=1)
+            # One size down from the chapter, so the heading levels read in order.
+            pdf.set_font("Helvetica", "B", 13)
+            pdf.cell(0, 7, name, new_x="LMARGIN", new_y="NEXT")
+            pdf.para(text)
+            for part, part_text in parts:
+                pdf.start_section(part, level=2)
+                pdf.set_font("Helvetica", "B", 12)
+                pdf.cell(0, 7, part, new_x="LMARGIN", new_y="NEXT")
+                pdf.para(part_text)
+        if number == len(chapters) - 1:
+            pdf.signature("Dean of Students", "IIT Roorkee")
+    return save(
+        pdf,
+        "hostel-mess-handbook.pdf",
+        "Hostel and mess handbook 2026-27",
+        "2026-12-26",
+        labelled=False,
+    )
+
+
 def main():
     OUT.mkdir(exist_ok=True)
     TABLE_PDFS.mkdir(parents=True, exist_ok=True)
@@ -1604,7 +1769,8 @@ def main():
         scanned_bilingual_notice(),
         locked_notice(),
         ligature_notice(),
-        linked_notice()
+        linked_notice(),
+        outlined_notice(),
     ]
     for i, notice in enumerate(notices, start=1):
         notice["id"] = i

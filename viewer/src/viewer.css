@@ -484,6 +484,122 @@
   outline-offset: -2px;
 }
 
+/* The contents: beside the pages, or over them when the viewer is narrow
+   (see CONTENTS_OVERLAY_BELOW). Over the pages, the pages are hidden, which
+   also keeps them out of the keyboard's and a screen reader's way. */
+.ptk-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.ptk-body > .ptk-scroll {
+  min-width: 0;
+}
+
+.ptk-body[data-contents="overlay"] > .ptk-scroll {
+  visibility: hidden;
+}
+
+.ptk-contents {
+  flex: 0 0 280px;
+  overflow: auto;
+  background: var(--ptk-toolbar-background);
+  border-right: 1px solid var(--ptk-border);
+}
+
+.ptk-contents[hidden] {
+  display: none;
+}
+
+.ptk-contents[data-overlay] {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border: 0;
+}
+
+.ptk-contents-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px 4px 12px;
+  background: var(--ptk-toolbar-background);
+  border-bottom: 1px solid var(--ptk-border);
+}
+
+.ptk-contents-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ptk-contents-list {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+}
+
+.ptk-contents-row {
+  display: flex;
+  align-items: flex-start;
+  padding-left: calc(var(--ptk-level, 0) * 14px + 4px);
+}
+
+.ptk-contents-toggle,
+.ptk-contents-entry {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.ptk-contents-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 28px;
+  color: var(--ptk-muted-text);
+}
+
+.ptk-contents-entry {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px 4px 2px;
+  text-align: start;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.ptk-contents-action {
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.ptk-contents-action:hover {
+  background: var(--ptk-button-hover);
+}
+
+.ptk-contents-toggle[aria-expanded="true"] .ptk-icon {
+  transform: rotate(90deg);
+}
+
+.ptk-contents-plain {
+  color: var(--ptk-muted-text);
+}
+
+.ptk-contents button:focus-visible,
+.ptk-contents a:focus-visible {
+  outline: 2px solid var(--ptk-focus, #0969da);
+  outline-offset: -2px;
+}
+
 /* "Dim pages" (see dimColors.js). The page canvases are dimmed by a filter,
    and everything drawn on top of a page gets colours that show up on it.
    --ptk-page-background must match DIM_PAGE_COLORS.background, so pages that
@@ -836,6 +952,14 @@
 
 @container ptk-viewer (max-width: 374px) {
   .ptk-page-controls > .ptk-button {
+    display: none;
+  }
+}
+
+/* With the contents button there's no room for Previous and Next below this,
+   as with Fill in above. The page box and the contents still go anywhere. */
+@container ptk-viewer (max-width: 410px) {
+  .ptk-toolbar-contents .ptk-page-controls > .ptk-button {
     display: none;
   }
 }

@@ -307,6 +307,8 @@ Dimming keeps colours. White paper becomes dark grey (#181818) and black text li
 
 The browser does the dimming as it paints the page (an SVG filter), so pressing the button never draws the page again, and nothing else changes: thumbnails, downloads, printing and the PDF itself stay as they are. It's tested in Chrome; check Safari and Firefox before relying on it there.
 
+A PDF that has an outline, the list of chapters a desktop PDF reader shows in a side panel, gets a **Contents** button at the left of the toolbar. It opens the outline beside the pages. Entries with entries under them open and close, and start open if the PDF says so. Choosing an entry goes to its page, and to the place on it if the PDF says where, even if that page hasn't been drawn yet; `onPageChange` reports the page. An entry that points to a website is followed only if it is `http`, `https` or `mailto`, and an entry whose destination is broken says so without stopping the others. When the viewer is narrower than 560px, as on a phone, the contents cover the pages and close once you choose. From the keyboard, the button opens the contents and moves focus to the first entry, and Escape closes them and puts focus back on the button. A PDF with no outline has no button. `samples/hostel-mess-handbook.pdf` has a nested one.
+
 `PdfThumbnail` loads the server preview when it scrolls near the screen. If no preview URL is provided or its image fails to load, it falls back to rendering the PDF in the browser.
 
 The stylesheet only styles the viewer's own elements: classes starting with `ptk-`, and PDF.js's text layer inside the viewer's pages. It sets nothing on `:root`, `body` or any other element of your page, and is about 13 kB.

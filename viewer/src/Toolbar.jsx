@@ -102,6 +102,12 @@ export default function Toolbar({
   onToggleFullscreen,
   dimmed = false,
   onToggleDim,
+  // The contents button, which only a PDF with an outline gets.
+  hasContents = false,
+  contentsOpen = false,
+  contentsId,
+  contentsButtonRef,
+  onToggleContents,
 }) {
   const ready = pageCount > 0;
   const downloadName = sanitizeFileName(fileName);
@@ -112,12 +118,34 @@ export default function Toolbar({
         "ptk-toolbar",
         compact && "ptk-toolbar-compact",
         formButtons && "ptk-toolbar-fillable",
+        hasContents && "ptk-toolbar-contents",
       ]
         .filter(Boolean)
         .join(" ")}
       role="toolbar"
       aria-label="PDF controls"
     >
+      {hasContents && (
+        // Not in the page controls: on a narrow phone their buttons are hidden, and the
+        // contents are most wanted there.
+        <div className="ptk-toolbar-group">
+          {/* A toggle keeps its name; aria-expanded says whether the contents are open. */}
+          <button
+            type="button"
+            ref={contentsButtonRef}
+            className="ptk-button ptk-contents-toggle-button"
+            onClick={onToggleContents}
+            aria-expanded={contentsOpen ? "true" : "false"}
+            aria-controls={contentsId}
+            aria-label="Contents"
+            title="Contents"
+          >
+            <svg className="ptk-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+              <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
+            </svg>
+          </button>
+        </div>
+      )}
       <div className="ptk-toolbar-group ptk-page-controls">
         <button
           type="button"
