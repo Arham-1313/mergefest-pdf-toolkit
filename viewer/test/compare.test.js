@@ -367,3 +367,22 @@ it("compares identical Hindi notices and detects a changed exam day", () => {
   expect(diffTokens(original, updated)).toMatchObject({ status: "ok", summary: { changed: 1 } });
   expect(contentWordOverlap(makeTokens("दिन"), makeTokens("दीन"))).toBe(0);
 });
+
+describe("Large edit-distance fallback", () => {
+  it("preserves unchanged content between large edits", () => {
+    const shared = Array.from({ length: 300 }, (_, i) => `sharedword${i}`).join(" ");
+
+    const original = Array.from({ length: 500 }, (_, i) => `original${i}`).join(" ");
+
+    const revised = Array.from({ length: 500 }, (_, i) => `revised${i}`).join(" ");
+
+    const oldTokens = makeTokens(`${shared} ${original} ${shared} ${original} ${shared}`);
+
+    const newTokens = makeTokens(`${shared} ${revised} ${shared} ${revised} ${shared}`);
+
+    const result = diffTokens(oldTokens, newTokens);
+
+    expect(result.status).toBe("ok");
+    expect(result.changes).toHaveLength(2);
+  });
+});

@@ -69,6 +69,9 @@ export default function PdfCompare({
       const { added, removed, changed } = result.summary;
       statusText = `Change ${safeIndex + 1} of ${changes.length} (${added} added, ${removed} removed, ${changed} changed)`;
     }
+    if (result.truncated && result.status === "ok") {
+      statusText += " — line-level comparison (less precise).";
+    }
   }
 
   return (
