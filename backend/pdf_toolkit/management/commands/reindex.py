@@ -1,7 +1,14 @@
 from django.core.management.base import BaseCommand, CommandError
 
 from pdf_toolkit import registry
-from pdf_toolkit.extraction import KEPT_OCR_NOTE, SKIPPED, index_object, schedule_extraction
+from pdf_toolkit.extraction import (
+    KEPT_OCR_NOTE,
+    QUEUED,
+    SKIPPED,
+    schedule_extraction,
+    schedule_object_index,
+    use_celery,
+)
 from pdf_toolkit.models import Document, IndexedFile, Page
 from pdf_toolkit.recovery import stuck_filter
 
@@ -77,12 +84,16 @@ class Command(BaseCommand):
         if ids:
             objects = objects.filter(pk__in=ids)
 
-        done = failed = 0
+        # Say so now if Celery is turned on but missing, instead of once per object in the log.
+        use_celery()
+        done = failed = queued = 0
         seen = set()
         for obj in objects.iterator():
             seen.add(obj.pk)
-            indexed = index_object(obj, registration, force=True)
-            if indexed is not None and indexed.index_error:
+            indexed = schedule_object_index(obj, registration, force=True)
+            if indexed is QUEUED:
+                queued += 1
+            elif indexed is not None and indexed.index_error:
                 failed += 1
                 self.stderr.write(f"{obj.pk} {registration.title(obj)}: {indexed.index_error}")
             elif indexed is not None:
@@ -100,7 +111,10 @@ class Command(BaseCommand):
         else:
             removed = 0
 
+        if queued:
+            summary = f"Queued indexing for {queued} {registration.label} file(s)"
+        else:
+            summary = f"Re-indexed {done} {registration.label} file(s), {failed} failed"
         self.stdout.write(
-            f"Re-indexed {done} {registration.label} file(s), {failed} failed"
-            + (f", removed {removed} for deleted objects." if removed else ".")
+            summary + (f", removed {removed} for deleted objects." if removed else ".")
         )

@@ -19,12 +19,16 @@ is removed when the file is cleared or the object deleted, and search finds
 it next to Documents. See the README for what each option does.
 """
 
+import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from django.core.exceptions import ImproperlyConfigured
 from django.db import models, transaction
-from django.db.models.signals import post_delete, post_save
+from django.db.models.signals import post_delete, post_save, pre_save
+
+# Set on an object between pre_save and post_save: the hash of the file this save uploads.
+_UPLOAD = "_pdf_toolkit_uploaded_sha256"
 
 
 @dataclass(frozen=True)
@@ -90,6 +94,7 @@ def register(
     registration = Registration(model, file_field, title, url, date, file_url, visible_to)
     _registry[model] = registration
     uid = f"pdf_toolkit:{registration.label}"
+    pre_save.connect(_saving, sender=model, weak=False, dispatch_uid=uid)
     post_save.connect(_saved, sender=model, weak=False, dispatch_uid=uid)
     post_delete.connect(_deleted, sender=model, weak=False, dispatch_uid=uid)
     return registration
@@ -100,6 +105,7 @@ def unregister(model):
     registration = _registry.pop(model, None)
     if registration:
         uid = f"pdf_toolkit:{registration.label}"
+        pre_save.disconnect(sender=model, dispatch_uid=uid)
         post_save.disconnect(sender=model, dispatch_uid=uid)
         post_delete.disconnect(sender=model, dispatch_uid=uid)
 
@@ -118,18 +124,56 @@ def get_by_label(label):
     return next((r for r in _registry.values() if r.label == label), None)
 
 
+def _saving(sender, instance, raw=False, update_fields=None, **kwargs):
+    """Note the hash of a file this save uploads, while it's still on this machine.
+
+    With Celery on, that's how the request can tell a replaced file from the same
+    one saved again without reading anything back from storage, also when
+    storage keeps the name of a file it overwrites.
+    """
+    from .extraction import use_celery
+
+    registration = _registry.get(sender)
+    if raw or registration is None:
+        return
+    instance.__dict__.pop(_UPLOAD, None)
+    # save(update_fields=...) without the file field doesn't store a new file.
+    if update_fields is not None and registration.file_field not in update_fields:
+        return
+    try:
+        fieldfile = getattr(instance, registration.file_field)
+        # Django saves a FieldFile to storage in this save only if it isn't committed.
+        if not fieldfile or getattr(fieldfile, "_committed", True) or not use_celery():
+            return
+        instance.__dict__[_UPLOAD] = _sha256(fieldfile.file)
+    except Exception:
+        # Not knowing means the file counts as new, and is read and checked again.
+        instance.__dict__[_UPLOAD] = ""
+
+
+def _sha256(upload):
+    digest = hashlib.sha256()
+    for chunk in upload.chunks():
+        digest.update(chunk)
+    upload.seek(0)
+    return digest.hexdigest()
+
+
 def _saved(sender, instance, raw=False, **kwargs):
     # Loading fixtures (raw) shouldn't read files.
     if raw:
         return
-    from .extraction import index_object
+    from .extraction import schedule_object_index
 
     registration = _registry.get(sender)
     if registration is None:
         return
+    uploaded = instance.__dict__.pop(_UPLOAD, None)
     # Only once the app's save has really happened, and never raising into it:
-    # index_object logs and records failures instead.
-    transaction.on_commit(lambda: index_object(instance, registration))
+    # schedule_object_index logs and records failures instead.
+    transaction.on_commit(
+        lambda: schedule_object_index(instance, registration, uploaded_sha256=uploaded)
+    )
 
 
 def _deleted(sender, instance, **kwargs):

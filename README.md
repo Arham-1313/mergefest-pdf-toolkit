@@ -138,6 +138,19 @@ Celery acknowledges the task after it finishes (`acks_late`) and requeues it if 
 
 If `PDF_TOOLKIT_USE_CELERY = True` is set without `celery` installed, Django's system check (`pdf_toolkit.E001`) fails at startup (and scheduling extraction raises `ImproperlyConfigured` if checks are bypassed). If dispatching the task fails (for example, if the broker is unreachable), the error is raised on transaction commit and the document remains in **Waiting**.
 
+#### Registered models with Celery
+
+The PDFs of registered app models (see "Searching PDFs your app already stores") are read in the worker too. Saving an object only queues `pdf_toolkit.tasks.index_object_task` with the model's label, the object's key and a version number. The task reads the file the object has when it runs.
+
+- A new or replaced file shows as **Pending scan** under "Indexed files" until the task has read it and checked it for personal details. Until then search finds neither it nor the text of the file it replaced.
+- Saving an object without changing its PDF queues nothing. So does uploading the same PDF again: an approval is kept. The request tells by the hash of the uploaded bytes, which it works out before they go to storage, so this also holds for storage that overwrites a file under its old name. A file name set without an upload (`notice.attachment = "notices/x.pdf"`) counts as a new file whenever the name is different.
+- When saves are close together, only the task of the latest one stores anything, whatever order they finish in. A task whose object was deleted, or whose file was cleared, does nothing.
+- If the task can't be queued (the broker is down), your save still works and the error is logged as `Could not queue indexing of ...`. The file stays in **Pending scan**, out of search. Saving the object again, or `reindex --model`, queues it again.
+- `python manage.py reindex --model noticeboard.notice` queues one task per object instead of reading the files itself, and prints how many it queued. What is already published stays in search while it waits. Failures are then shown in the admin, not printed by the command.
+- Changing the file in storage without saving the object isn't noticed by a save, with or without a new name. Run `reindex --model` after that.
+
+**Migration:** `0014_indexed_file_extraction_version` adds one integer column to `IndexedFile`. Nothing needs re-indexing.
+
 ### Tables
 
 Reading tables needs [pdfplumber](https://github.com/jsvine/pdfplumber), which is optional. Without it, only the text is extracted. Tables are read only for uploaded documents, not for PDFs registered by other apps (see below), and table rows in search results always point to a document.
@@ -243,7 +256,7 @@ class NoticeboardConfig(AppConfig):
 
 The model's primary key must be an integer; `register()` refuses other models.
 
-The PDF is indexed after the object is saved with a new file, and its index is removed when the file is cleared or the object is deleted. Saving again with the same file doesn't read it again. A PDF that can't be read never makes your save fail: the error is logged and shown in the admin under "Indexed files". `queryset.update()` and `bulk_create()` don't send signals, so after those run `python manage.py reindex --model noticeboard.notice`. It also removes the index of objects that were deleted without signals.
+The PDF is indexed after the object is saved with a new file, and its index is removed when the file is cleared or the object is deleted. Saving again with the same file doesn't read it again. With `PDF_TOOLKIT_USE_CELERY = True` the save only queues the reading (see "Registered models with Celery"). A PDF that can't be read never makes your save fail: the error is logged and shown in the admin under "Indexed files". `queryset.update()` and `bulk_create()` don't send signals, so after those run `python manage.py reindex --model noticeboard.notice`. It also removes the index of objects that were deleted without signals.
 
 In search results, a registered object looks like this:
 

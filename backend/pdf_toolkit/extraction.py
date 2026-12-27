@@ -666,23 +666,138 @@ def schedule_extraction(document, *, stuck_only=False, replacement=False):
     return index_document(document, expected_version=version)
 
 
-def index_object(obj, registration, *, force=False):
-    """Index the PDF in a registered object's file field, where it is.
+QUEUED = object()
+
+
+def schedule_object_index(obj, registration, *, force=False, uploaded_sha256=None):
+    """Index a registered object's PDF now, or queue it when Celery is on.
 
     Called after the object is saved (see registry.py), and by `manage.py
-    reindex --model`. It never raises: this runs inside the app's own save, and
-    a broken PDF mustn't stop a notice from being saved. A file that can't be
-    read is logged and kept on the IndexedFile as index_error instead. Returns
-    the IndexedFile, or None if there's no file to index or it went wrong.
+    reindex --model`. uploaded_sha256 is the hash of a file uploaded in this
+    save ("" if it couldn't be hashed), or None if the save uploaded nothing.
+    Returns QUEUED for a queued task, and otherwise what index_object returns.
+    Like index_object, it never raises: a queue that can't be reached is
+    logged, and the app's own save carries on.
     """
     try:
+        if not use_celery():
+            return index_object(obj, registration, force=force)
+        return _queue_object_index(obj, registration, force, uploaded_sha256)
+    except Exception:
+        logger.exception("Could not queue indexing of %s %s", registration.label, obj.pk)
+        return None
+
+
+def _queue_object_index(obj, registration, force, uploaded_sha256):
+    """The request's share of the work: no page is read here, only rows change.
+
+    A new or replaced file is marked as waiting for its privacy check at once,
+    and the old file's pages are deleted, so search can't show either until the
+    task has read the new file.
+    """
+    from django.contrib.contenttypes.models import ContentType
+
+    fieldfile = getattr(obj, registration.file_field)
+    if not fieldfile:
+        # Nothing to read: this only deletes the index of a cleared file.
         return _index_object(obj, registration, force)
+
+    lookup = {
+        "content_type": ContentType.objects.get_for_model(registration.model),
+        "object_id": obj.pk,
+        "field_name": registration.file_field,
+    }
+    existing = IndexedFile.objects.filter(**lookup).first()
+    if registration.date:
+        date = registration.date(obj)
+    else:
+        date = existing.date if existing else timezone.now()
+
+    if existing is None:
+        replaced = True
+    elif force:
+        replaced = False
+    elif uploaded_sha256 is not None:
+        # An upload's content says whether it's new, also where storage keeps the name.
+        replaced = not uploaded_sha256 or uploaded_sha256 != existing.file_sha256
+    else:
+        replaced = existing.file_name != fieldfile.name
+
+    waiting = PublishStatus.PENDING
+    if existing and not replaced and not force:
+        if existing.publish_status != waiting and existing.file_sha256:
+            # The same file as last time, already read: nothing to queue.
+            if (existing.file_name, existing.date) != (fieldfile.name, date):
+                existing.file_name, existing.date = fieldfile.name, date
+                existing.save(update_fields=["file_name", "date"])
+            return existing
+
+    with transaction.atomic():
+        created = False
+        if existing is None:
+            existing, created = IndexedFile.objects.get_or_create(
+                **lookup,
+                defaults={
+                    "file_name": fieldfile.name,
+                    "date": date,
+                    "publish_status": waiting,
+                    "extraction_version": 1,
+                },
+            )
+        if not created:
+            changes = {"file_name": fieldfile.name, "date": date}
+            if replaced:
+                changes.update(
+                    publish_status=waiting,
+                    file_sha256="",
+                    page_count=0,
+                    indexed_at=None,
+                    index_error="",
+                )
+                existing.pages.all().delete()
+                existing.pii_findings.all().delete()
+            IndexedFile.objects.filter(pk=existing.pk).update(
+                extraction_version=models.F("extraction_version") + 1, **changes
+            )
+            existing.refresh_from_db()
+
+    label, object_id, version = registration.label, obj.pk, existing.extraction_version
+
+    def send():
+        from .tasks import index_object_task
+
+        try:
+            index_object_task.delay(label, object_id, version, force)
+        except Exception:
+            # The file stays out of search, waiting. `reindex --model` queues it again.
+            logger.exception(
+                "Could not queue indexing of %s %s. Is the Celery broker running?",
+                label,
+                object_id,
+            )
+
+    transaction.on_commit(send)
+    return QUEUED
+
+
+def index_object(obj, registration, *, force=False, expected_version=None):
+    """Index the PDF in a registered object's file field, where it is.
+
+    Called by schedule_object_index, or by its Celery task with the
+    expected_version the task was queued for. It never raises: this can run
+    inside the app's own save, and a broken PDF mustn't stop a notice from
+    being saved. A file that can't be read is logged and kept on the
+    IndexedFile as index_error instead. Returns the IndexedFile, or None if
+    there's no file to index, a newer save took over, or it went wrong.
+    """
+    try:
+        return _index_object(obj, registration, force, expected_version)
     except Exception:
         logger.exception("Could not index %s %s", registration.label, obj.pk)
         return None
 
 
-def _index_object(obj, registration, force):
+def _index_object(obj, registration, force, expected_version=None):
     from django.contrib.contenttypes.models import ContentType
 
     content_type = ContentType.objects.get_for_model(registration.model)
@@ -696,6 +811,11 @@ def _index_object(obj, registration, force):
         if existing:
             existing.delete()
         return None
+
+    if expected_version is not None:
+        # A task for an earlier save, or for an index that's gone: a later one does the work.
+        if existing is None or existing.extraction_version != expected_version:
+            return None
 
     if registration.date:
         date = registration.date(obj)
@@ -754,6 +874,8 @@ def _index_object(obj, registration, force):
         indexed.publish_status = PublishStatus.CLEAN
 
     with transaction.atomic():
+        if expected_version is not None and not _still_current(indexed, expected_version):
+            return None
         indexed.page_count = len(pages)
         indexed.indexed_at = timezone.now()
         indexed.save()
@@ -782,6 +904,17 @@ def _index_object(obj, registration, force):
                 for item in detected
             )
     return indexed
+
+
+def _still_current(indexed, expected_version):
+    """Lock the row and say whether no later save has queued newer work for it."""
+    current = (
+        IndexedFile.objects.select_for_update()
+        .filter(pk=indexed.pk)
+        .values_list("extraction_version", flat=True)
+        .first()
+    )
+    return current == expected_version
 
 
 def remove_index(obj):

@@ -189,6 +189,9 @@ class IndexedFile(models.Model):
     file_sha256 = models.CharField("SHA-256 of the indexed file", max_length=64, blank=True)
     # What search sorts by, newest first, next to Document.uploaded_at.
     date = models.DateTimeField()
+    # Goes up each time indexing is queued (see extraction.schedule_object_index).
+    # A background task only stores what it read if this is still the number it was given.
+    extraction_version = models.PositiveIntegerField(default=0)
     page_count = models.PositiveIntegerField(default=0)
     indexed_at = models.DateTimeField(null=True, blank=True)
     index_error = models.TextField(blank=True)

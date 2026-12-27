@@ -42,3 +42,27 @@ def index_document_task(document_id, expected_version):
             raise index_document_task.retry(countdown=timeout_seconds() + 1)
         return True
     return index_document(document, expected_version=expected_version)
+
+
+@shared_task(acks_late=True, reject_on_worker_lost=True)
+def index_object_task(label, object_id, expected_version, force=False):
+    """Read the PDF of a registered app model's object in a Celery worker.
+
+    It's given the model's label and the object's key, and reads the file the
+    object has when it runs. expected_version is IndexedFile.extraction_version
+    as it was when this was queued: if a later save has queued newer work, this
+    task stores nothing and leaves it to that one.
+    """
+    from . import registry
+    from .extraction import index_object
+
+    registration = registry.get_by_label(label)
+    if registration is None:
+        logger.warning("%s isn't registered with pdf_toolkit; skipping indexing.", label)
+        return False
+    obj = registration.model._default_manager.filter(pk=object_id).first()
+    if obj is None:
+        logger.info("%s %s no longer exists; skipping indexing.", label, object_id)
+        return False
+    indexed = index_object(obj, registration, force=force, expected_version=expected_version)
+    return indexed is not None

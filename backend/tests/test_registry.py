@@ -8,6 +8,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ImproperlyConfigured
 from django.core.files.base import ContentFile
+from django.core.files.storage import FileSystemStorage
 from django.core.management import call_command
 from django.urls import reverse
 
@@ -293,3 +294,421 @@ def test_reindex_model_needs_a_registered_model():
 
     with pytest.raises(CommandError, match="isn't registered"):
         call_command("reindex", "--model", "testapp.brochure")
+
+
+# ---------------------------------------------------------------- with Celery
+
+
+class Queue:
+    """Stands in for Celery: keeps what was queued, and runs it when the test says so."""
+
+    def __init__(self):
+        self.sent = []
+        self.broken = False
+
+    def delay(self, *args):
+        if self.broken:
+            raise ConnectionError("broker unreachable")
+        self.sent.append(args)
+
+    def run(self, args):
+        from pdf_toolkit.tasks import index_object_task
+
+        return index_object_task(*args)
+
+    def run_all(self):
+        sent, self.sent = self.sent, []
+        return [self.run(args) for args in sent]
+
+
+@pytest.fixture
+def queue(settings, monkeypatch):
+    from pdf_toolkit import tasks
+
+    settings.PDF_TOOLKIT_USE_CELERY = True
+    monkeypatch.setattr(
+        "pdf_toolkit.extraction.importlib.util.find_spec",
+        lambda name: object() if name == "celery" else None,
+    )
+    queue = Queue()
+    monkeypatch.setattr(tasks.index_object_task, "delay", queue.delay, raising=False)
+    return queue
+
+
+@pytest.fixture
+def reindex(django_capture_on_commit_callbacks):
+    """Run `reindex --model` for notices, and what it leaves for the commit."""
+
+    def run():
+        with django_capture_on_commit_callbacks(execute=True):
+            call_command("reindex", "--model", "testapp.notice")
+
+    return run
+
+
+@pytest.fixture
+def no_reading():
+    """Fail the test if a PDF's pages are read."""
+    with mock.patch("pdf_toolkit.extraction._extract", side_effect=AssertionError("read")) as m:
+        yield m
+
+
+def with_details(name="placement.pdf"):
+    from tests.pdfs import TextPage, build_pdf
+
+    lines = ["Placement drive shortlist", "Student Email: student23@me.iitr.ac.in"]
+    return ContentFile(build_pdf([TextPage(lines)]), name=name)
+
+
+def waiting(obj):
+    return IndexedFile.objects.get(object_id=obj.pk)
+
+
+@pytest.mark.django_db
+def test_with_celery_saving_only_queues_the_work(saved, client, queue, no_reading):
+    exam = notice(saved)
+
+    # Identifiers a broker can carry, not the object.
+    assert queue.sent == [("testapp.notice", exam.pk, 1, False)]
+    indexed = waiting(exam)
+    assert indexed.publish_status == "pending"
+    assert indexed.page_count == 0 and not indexed.pages.exists()
+    assert search(client, "Forenoon") == []
+
+
+@pytest.mark.django_db
+def test_with_celery_the_task_reads_the_file_and_search_finds_it(saved, client, queue):
+    exam = notice(saved)
+
+    assert queue.run_all() == [True]
+
+    indexed = waiting(exam)
+    assert indexed.publish_status == "clean"
+    assert indexed.pages.count() == indexed.page_count > 0 and indexed.file_sha256
+    assert search(client, "Forenoon")[0]["object"]["id"] == exam.pk
+
+
+@pytest.mark.django_db
+def test_without_celery_nothing_is_queued(saved, client, monkeypatch):
+    from pdf_toolkit import tasks
+
+    delay = mock.Mock()
+    monkeypatch.setattr(tasks.index_object_task, "delay", delay, raising=False)
+
+    exam = notice(saved)
+
+    delay.assert_not_called()
+    assert search(client, "Forenoon")[0]["object"]["id"] == exam.pk
+
+
+@pytest.mark.django_db
+def test_task_copes_with_the_object_being_deleted_first(saved, queue):
+    exam = notice(saved)
+    exam.delete()
+
+    assert queue.run_all() == [False]
+    assert not IndexedFile.objects.exists()
+
+
+@pytest.mark.django_db
+def test_task_copes_with_the_file_being_cleared_first(saved, queue):
+    exam = notice(saved)
+    exam.attachment = ""
+    saved(exam)
+
+    # Clearing the file reads nothing, so it isn't queued.
+    assert len(queue.sent) == 1
+    assert not IndexedFile.objects.exists()
+    assert queue.run_all() == [False]
+    assert not IndexedFile.objects.exists()
+
+
+@pytest.mark.django_db
+def test_task_for_a_model_that_is_no_longer_registered_does_nothing(saved, queue):
+    exam = notice(saved)
+
+    assert queue.run(("testapp.gone", exam.pk, 1, False)) is False
+    assert waiting(exam).publish_status == "pending"
+
+
+@pytest.mark.django_db
+def test_task_reads_the_file_the_object_has_when_it_runs(saved, client, queue):
+    exam = notice(saved)
+    # Replaced without a signal before the first task ran.
+    fee = sample(FEE)
+    name = exam.attachment.storage.save("notices/fee.pdf", fee)
+    Notice.objects.filter(pk=exam.pk).update(attachment=name)
+
+    assert queue.run_all() == [True]
+
+    assert search(client, "mess advance")[0]["object"]["id"] == exam.pk
+    assert search(client, "Forenoon") == []
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_two_saves_close_together_end_with_the_latest_file(saved, client, queue, order):
+    exam = notice(saved)
+    exam.attachment = sample(FEE)
+    saved(exam)
+    first, second = queue.sent
+
+    results = [queue.run(queue.sent[i]) for i in order]
+
+    # The earlier save's task stores nothing, whenever it runs.
+    assert results[order.index(0)] is False and results[order.index(1)] is True
+    assert (first[2], second[2]) == (1, 2)
+    assert search(client, "mess advance")[0]["object"]["id"] == exam.pk
+    assert search(client, "Forenoon") == []
+
+
+@pytest.mark.django_db
+def test_a_task_overtaken_while_it_reads_stores_nothing(saved, client, queue):
+    from pdf_toolkit import extraction
+
+    exam = notice(saved)
+    real_extract = extraction._extract
+    overtaken = []
+
+    def replaced_meanwhile(pdf_bytes):
+        pages = real_extract(pdf_bytes)
+        if not overtaken:
+            # The notice gets a new file while the first task is still reading the old one.
+            overtaken.append(True)
+            exam.attachment = sample(FEE)
+            saved(exam)
+        return pages
+
+    first = queue.sent.pop()
+    with mock.patch("pdf_toolkit.extraction._extract", side_effect=replaced_meanwhile):
+        assert queue.run(first) is False
+
+    indexed = waiting(exam)
+    assert indexed.publish_status == "pending" and not indexed.pages.exists()
+    assert search(client, "Forenoon") == []
+
+    assert queue.run_all() == [True]
+    assert search(client, "mess advance")[0]["object"]["id"] == exam.pk
+    assert search(client, "Forenoon") == []
+
+
+@pytest.mark.django_db
+def test_with_celery_saving_without_changing_the_pdf_reads_nothing(saved, client, queue):
+    exam = notice(saved)
+    queue.run_all()
+    indexed_at = waiting(exam).indexed_at
+
+    with mock.patch("pdf_toolkit.extraction._extract", side_effect=AssertionError("read")):
+        exam.subject = "Revised examination schedule"
+        exam.published_at = datetime(2026, 11, 1, tzinfo=timezone.utc)
+        saved(exam)
+        again = Notice.objects.get(pk=exam.pk)
+        saved(again)
+
+    assert queue.sent == []
+    indexed = waiting(exam)
+    assert indexed.indexed_at == indexed_at and indexed.publish_status == "clean"
+    assert indexed.date == datetime(2026, 11, 1, tzinfo=timezone.utc)
+    result = search(client, "Forenoon")[0]["object"]
+    assert result["title"] == "Revised examination schedule"
+
+
+@pytest.mark.django_db
+def test_with_celery_uploading_the_same_pdf_again_keeps_an_approval(saved, client, queue):
+    held = saved(Notice(subject="Placement", attachment=with_details()))
+    queue.run_all()
+    indexed = waiting(held)
+    assert indexed.publish_status == "needs_review"
+    indexed.pii_findings.update(is_fine=True)
+    indexed.publish_status = "approved"
+    indexed.save(update_fields=["publish_status"])
+
+    # Storage gives the same bytes a new name. It's still the file that was approved.
+    held.attachment = with_details()
+    saved(held)
+
+    assert queue.sent == []
+    indexed.refresh_from_db()
+    assert indexed.publish_status == "approved"
+    assert indexed.file_name == held.attachment.name
+    assert search(client, "shortlist")[0]["object"]["id"] == held.pk
+
+
+@pytest.mark.django_db
+def test_a_replaced_file_is_not_searchable_until_it_has_been_checked(saved, client, queue):
+    exam = notice(saved)
+    queue.run_all()
+    assert search(client, "Forenoon")
+
+    exam.attachment = with_details()
+    saved(exam)
+
+    # Waiting: neither the old file's text nor the new one's.
+    indexed = waiting(exam)
+    assert indexed.publish_status == "pending"
+    assert not indexed.pages.exists() and not indexed.pii_findings.exists()
+    assert search(client, "Forenoon") == []
+    assert search(client, "shortlist") == []
+
+    assert queue.run_all() == [True]
+
+    # Checked, and held for review because of the email address in it.
+    indexed.refresh_from_db()
+    assert indexed.publish_status == "needs_review"
+    assert indexed.pii_findings.count() == 1
+    assert search(client, "shortlist") == []
+    assert search(client, "Forenoon") == []
+
+
+@pytest.mark.django_db
+def test_a_file_overwritten_under_the_same_name_counts_as_replaced(saved, client, queue):
+    exam = notice(saved)
+    queue.run_all()
+    name = exam.attachment.name
+    storage = exam.attachment.storage
+
+    # What S3 does by default: the new file takes the old one's name.
+    storage.delete(name)
+    keep_name = mock.patch.object(
+        FileSystemStorage, "get_available_name", lambda self, name, max_length=None: name
+    )
+    with keep_name:
+        exam.attachment = ContentFile((SAMPLES / FEE).read_bytes(), name=EXAM)
+        saved(exam)
+    assert exam.attachment.name == name
+
+    assert waiting(exam).publish_status == "pending"
+    assert search(client, "Forenoon") == []
+    assert queue.run_all() == [True]
+    assert search(client, "mess advance")[0]["object"]["id"] == exam.pk
+
+
+@pytest.mark.django_db
+def test_an_upload_that_cant_be_hashed_counts_as_replaced(saved, queue):
+    exam = notice(saved)
+    queue.run_all()
+
+    with mock.patch("pdf_toolkit.registry._sha256", side_effect=OSError("gone")):
+        exam.attachment = sample(EXAM)
+        saved(exam)
+
+    assert waiting(exam).publish_status == "pending"
+    assert len(queue.sent) == 1
+
+
+@pytest.mark.django_db
+def test_a_save_of_other_fields_only_doesnt_count_as_an_upload(
+    saved, queue, django_capture_on_commit_callbacks
+):
+    exam = notice(saved)
+    queue.run_all()
+    name = exam.attachment.name
+
+    # Django doesn't store this file: the save is told to write the subject only.
+    exam.attachment = sample(FEE)
+    exam.subject = "Only the subject"
+    with mock.patch("pdf_toolkit.registry._sha256") as hashed:
+        with django_capture_on_commit_callbacks(execute=True):
+            exam.save(update_fields=["subject"])
+
+    hashed.assert_not_called()
+    assert Notice.objects.get(pk=exam.pk).attachment.name == name
+
+
+@pytest.mark.django_db
+def test_when_the_queue_cant_be_reached_the_save_still_works(saved, client, queue, reindex, caplog):
+    queue.broken = True
+
+    with caplog.at_level("ERROR", logger="pdf_toolkit.extraction"):
+        exam = notice(saved)
+
+    assert Notice.objects.filter(pk=exam.pk).exists()
+    assert "Could not queue indexing of testapp.notice" in caplog.text
+    assert "broker unreachable" in caplog.text
+    # Waiting, so it isn't found, until reindex queues it again.
+    assert waiting(exam).publish_status == "pending"
+    assert search(client, "Forenoon") == []
+
+    queue.broken = False
+    reindex()
+    assert queue.run_all() == [True]
+    assert search(client, "Forenoon")[0]["object"]["id"] == exam.pk
+
+
+@pytest.mark.django_db
+def test_a_saved_file_waiting_for_a_lost_task_is_queued_again_on_the_next_save(saved, queue):
+    exam = notice(saved)
+    queue.sent.clear()
+
+    exam.subject = "Saved again"
+    saved(exam)
+
+    assert queue.sent == [("testapp.notice", exam.pk, 2, False)]
+    assert queue.run_all() == [True]
+    assert waiting(exam).publish_status == "clean"
+
+
+@pytest.mark.django_db
+def test_with_celery_reindex_model_queues_its_work(saved, client, queue, reindex, capsys):
+    exam = notice(saved)
+    queue.run_all()
+
+    with mock.patch("pdf_toolkit.extraction._extract", side_effect=AssertionError("read")):
+        reindex()
+
+    # To be read again in the worker (force). What's published stays findable meanwhile.
+    assert queue.sent == [("testapp.notice", exam.pk, 2, True)]
+    assert waiting(exam).publish_status == "clean"
+    assert search(client, "Forenoon")[0]["object"]["id"] == exam.pk
+    assert "Queued indexing for 1 testapp.notice file(s)." in capsys.readouterr().out
+
+
+@pytest.mark.django_db
+def test_with_celery_reindex_model_reads_again_in_the_task(saved, client, queue, reindex):
+    exam = notice(saved)
+    queue.run_all()
+    Notice.objects.filter(pk=exam.pk).update(
+        attachment=exam.attachment.storage.save("notices/fee.pdf", sample(FEE))
+    )
+    assert search(client, "Forenoon")
+
+    reindex()
+    assert queue.run_all() == [True]
+
+    assert search(client, "mess advance")[0]["object"]["id"] == exam.pk
+    assert search(client, "Forenoon") == []
+
+
+@pytest.mark.django_db
+def test_with_celery_reindex_model_still_removes_what_was_deleted(saved, queue, reindex):
+    exam = notice(saved)
+    queue.run_all()
+    Notice.objects.filter(pk=exam.pk).update(attachment="")
+
+    reindex()
+
+    assert not IndexedFile.objects.exists()
+    assert queue.sent == []
+
+
+@pytest.mark.django_db
+def test_reindex_model_says_so_when_celery_is_on_but_missing(settings, monkeypatch):
+    settings.PDF_TOOLKIT_USE_CELERY = True
+    monkeypatch.setattr("pdf_toolkit.extraction.importlib.util.find_spec", lambda name: None)
+
+    with pytest.raises(ImproperlyConfigured, match="celery is not installed"):
+        call_command("reindex", "--model", "testapp.notice")
+
+
+@pytest.mark.django_db
+def test_real_celery_runs_the_task_after_the_commit(saved, client, settings):
+    celery = pytest.importorskip("celery")
+    app = celery.Celery("tests")
+    app.conf.task_always_eager = True
+    app.set_current()
+    settings.PDF_TOOLKIT_USE_CELERY = True
+
+    exam = notice(saved)
+
+    assert waiting(exam).publish_status == "clean"
+    assert search(client, "Forenoon")[0]["object"]["id"] == exam.pk
