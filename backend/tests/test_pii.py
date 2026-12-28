@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import pypdfium2 as pdfium
 import pytest
 from django.core.files.base import ContentFile
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
@@ -263,6 +264,231 @@ class TestWorkflowAdminSearchAndMigration:
         indexed.publish_status = PublishStatus.APPROVED
         indexed.save(update_fields=["publish_status"])
         assert len(search_pages("Placement")) == 1
+
+    def test_replacing_approved_file_with_pii_holds_notice_again(self, client):
+        first_pdf = _build_pdf_with_pages(["Coordinator Mobile: 9876543210"])
+        second_pdf = _build_pdf_with_pages(["Updated List Mobile: 9123456789"])
+        doc = Document.objects.create(
+            title="Approved Notice",
+            file=ContentFile(first_pdf, name="v1.pdf"),
+            publish_status=PublishStatus.PENDING,
+        )
+        index_document(doc)
+        doc.pii_findings.update(is_fine=True)
+        doc.publish_status = PublishStatus.APPROVED
+        doc.save(update_fields=["publish_status"])
+
+        doc.file.save("v2.pdf", ContentFile(second_pdf), save=True)
+        assert index_document(doc) is True
+        doc.refresh_from_db()
+
+        assert doc.publish_status == PublishStatus.NEEDS_REVIEW
+        assert doc.pii_findings.count() == 1
+        assert doc.pii_findings.get().matched_text == "9123456789"
+        assert search_pages("Updated List") == []
+        assert client.get(reverse("pdf_toolkit:document-list")).json()["count"] == 0
+        assert client.get(reverse("pdf_toolkit:document-detail", args=[doc.pk])).status_code == 404
+        assert client.get(reverse("pdf_toolkit:document-file", args=[doc.pk])).status_code == 404
+
+    def test_replacing_approved_file_with_clean_pdf_publishes_clean(self):
+        first_pdf = _build_pdf_with_pages(["Coordinator Mobile: 9876543210"])
+        clean_pdf = _build_pdf_with_pages(["General Academic Calendar 2026"])
+        doc = Document.objects.create(
+            title="Approved Notice",
+            file=ContentFile(first_pdf, name="v1.pdf"),
+            publish_status=PublishStatus.PENDING,
+        )
+        index_document(doc)
+        doc.pii_findings.update(is_fine=True)
+        doc.publish_status = PublishStatus.APPROVED
+        doc.save(update_fields=["publish_status"])
+
+        doc.file.save("v2.pdf", ContentFile(clean_pdf), save=True)
+        assert index_document(doc) is True
+        doc.refresh_from_db()
+
+        assert doc.publish_status == PublishStatus.CLEAN
+        assert doc.pii_findings.count() == 0
+        assert len(search_pages("Academic Calendar")) == 1
+
+    def test_reindexing_same_approved_file_keeps_approval(self):
+        pdf_bytes = _build_pdf_with_pages(["Coordinator Mobile: 9876543210"])
+        doc = Document.objects.create(
+            title="Approved Notice",
+            file=ContentFile(pdf_bytes, name="v1.pdf"),
+            publish_status=PublishStatus.PENDING,
+        )
+        index_document(doc)
+        doc.pii_findings.update(is_fine=True)
+        doc.publish_status = PublishStatus.APPROVED
+        doc.save(update_fields=["publish_status"])
+
+        from pdf_toolkit.extraction import schedule_extraction
+
+        assert schedule_extraction(doc) is True
+        doc.refresh_from_db()
+        assert doc.publish_status == PublishStatus.APPROVED
+        assert len(search_pages("Coordinator")) == 1
+
+    def test_admin_replace_approved_file_shows_held_message_and_hides_with_celery(
+        self, admin_client, client, settings, monkeypatch, django_capture_on_commit_callbacks
+    ):
+        first_pdf = _build_pdf_with_pages(["Coordinator Mobile: 9876543210"])
+        second_pdf = _build_pdf_with_pages(["Replacement Mobile: 9123456789"])
+        doc = Document.objects.create(
+            title="Approved Notice",
+            file=ContentFile(first_pdf, name="v1.pdf"),
+            publish_status=PublishStatus.PENDING,
+        )
+        index_document(doc)
+        doc.pii_findings.update(is_fine=True)
+        doc.publish_status = PublishStatus.APPROVED
+        doc.save(update_fields=["publish_status"])
+
+        def change_data(file_obj):
+            pages = list(doc.pages.all())
+            findings = list(doc.pii_findings.all())
+            data = {
+                "title": doc.title,
+                "file": file_obj,
+                "pages-TOTAL_FORMS": str(len(pages)),
+                "pages-INITIAL_FORMS": str(len(pages)),
+                "pii_findings-TOTAL_FORMS": str(len(findings)),
+                "pii_findings-INITIAL_FORMS": str(len(findings)),
+            }
+            for i, page in enumerate(pages):
+                data[f"pages-{i}-id"] = str(page.pk)
+                data[f"pages-{i}-document"] = str(doc.pk)
+            for i, finding in enumerate(findings):
+                data[f"pii_findings-{i}-id"] = str(finding.pk)
+                data[f"pii_findings-{i}-document"] = str(doc.pk)
+                if finding.is_fine:
+                    data[f"pii_findings-{i}-is_fine"] = "on"
+            return data
+
+        change_url = reverse("admin:pdf_toolkit_document_change", args=[doc.pk])
+        response = admin_client.post(
+            change_url,
+            change_data(SimpleUploadedFile("v2.pdf", second_pdf, content_type="application/pdf")),
+            follow=True,
+        )
+        assert response.status_code == 200
+        assert "Held from publishing:" in response.content.decode()
+        doc.refresh_from_db()
+        assert doc.publish_status == PublishStatus.NEEDS_REVIEW
+
+        # Now approve again and replace with Celery enabled: document becomes
+        # PENDING immediately so the unscanned replacement isn't public.
+        doc.pii_findings.update(is_fine=True)
+        doc.publish_status = PublishStatus.APPROVED
+        doc.save(update_fields=["publish_status"])
+
+        delayed = []
+        settings.PDF_TOOLKIT_USE_CELERY = True
+        monkeypatch.setattr("pdf_toolkit.extraction.use_celery", lambda: True)
+        monkeypatch.setattr(
+            "pdf_toolkit.tasks.index_document_task.delay",
+            lambda doc_id, version: delayed.append((doc_id, version)),
+            raising=False,
+        )
+        third_pdf = _build_pdf_with_pages(["Third Mobile: 9988776655"])
+        with django_capture_on_commit_callbacks(execute=True):
+            response = admin_client.post(
+                change_url,
+                change_data(
+                    SimpleUploadedFile("v3.pdf", third_pdf, content_type="application/pdf")
+                ),
+                follow=True,
+            )
+        assert response.status_code == 200
+        assert len(delayed) == 1
+        doc.refresh_from_db()
+        assert doc.publish_status == PublishStatus.PENDING
+        assert client.get(reverse("pdf_toolkit:document-file", args=[doc.pk])).status_code == 404
+        assert search_pages("Coordinator") == []
+
+    def test_redact_and_publish_with_celery_stays_redacted(
+        self, settings, monkeypatch, django_capture_on_commit_callbacks
+    ):
+        dirty_pdf = _build_pdf_with_pages(["Hostel Notice\nStudent Mobile: 9876543210"])
+        doc = Document.objects.create(
+            title="Notice",
+            file=ContentFile(dirty_pdf, name="v1.pdf"),
+            publish_status=PublishStatus.PENDING,
+        )
+        index_document(doc)
+        doc.refresh_from_db()
+        assert doc.publish_status == PublishStatus.NEEDS_REVIEW
+
+        queued = []
+        settings.PDF_TOOLKIT_USE_CELERY = True
+        monkeypatch.setattr("pdf_toolkit.extraction.use_celery", lambda: True)
+        monkeypatch.setattr(
+            "pdf_toolkit.tasks.index_document_task.delay",
+            lambda doc_id, version: queued.append((doc_id, version)),
+            raising=False,
+        )
+        with django_capture_on_commit_callbacks(execute=True):
+            status = redact_and_publish_document(doc)
+
+        assert status == PublishStatus.REDACTED
+        assert len(queued) == 1
+        doc_id, version = queued[0]
+        assert index_document(Document.objects.get(pk=doc_id), expected_version=version) is True
+        doc.refresh_from_db()
+        assert doc.publish_status == PublishStatus.REDACTED
+        assert search_pages("Hostel") != []
+        assert search_pages("9876543210") == []
+
+    def test_admin_replace_approved_file_with_corrupt_pdf_stays_needs_review(
+        self, admin_client, client, settings
+    ):
+        settings.PDF_TOOLKIT_USE_CELERY = False
+        first_pdf = _build_pdf_with_pages(["Coordinator Mobile: 9876543210"])
+        doc = Document.objects.create(
+            title="Approved Notice",
+            file=ContentFile(first_pdf, name="v1.pdf"),
+            publish_status=PublishStatus.PENDING,
+        )
+        index_document(doc)
+        doc.pii_findings.update(is_fine=True)
+        doc.publish_status = PublishStatus.APPROVED
+        doc.save(update_fields=["publish_status"])
+
+        pages = list(doc.pages.all())
+        findings = list(doc.pii_findings.all())
+        data = {
+            "title": doc.title,
+            "file": SimpleUploadedFile(
+                "corrupt.pdf",
+                b"%PDF-1.4 this is not really a pdf",
+                content_type="application/pdf",
+            ),
+            "pages-TOTAL_FORMS": str(len(pages)),
+            "pages-INITIAL_FORMS": str(len(pages)),
+            "pii_findings-TOTAL_FORMS": str(len(findings)),
+            "pii_findings-INITIAL_FORMS": str(len(findings)),
+        }
+        for i, page in enumerate(pages):
+            data[f"pages-{i}-id"] = str(page.pk)
+            data[f"pages-{i}-document"] = str(doc.pk)
+        for i, finding in enumerate(findings):
+            data[f"pii_findings-{i}-id"] = str(finding.pk)
+            data[f"pii_findings-{i}-document"] = str(doc.pk)
+            if finding.is_fine:
+                data[f"pii_findings-{i}-is_fine"] = "on"
+
+        response = admin_client.post(
+            reverse("admin:pdf_toolkit_document_change", args=[doc.pk]),
+            data,
+            follow=True,
+        )
+        assert response.status_code == 200
+        doc.refresh_from_db()
+        assert doc.extraction_status == Document.ExtractionStatus.FAILED
+        assert doc.publish_status == PublishStatus.NEEDS_REVIEW
+        assert client.get(reverse("pdf_toolkit:document-file", args=[doc.pk])).status_code == 404
+        assert search_pages("Coordinator") == []
 
     def test_admin_preview_png_and_check_pii_command(self, admin_client):
         pdf_bytes = _build_pdf_with_pages([f"Student Mobile: 9876543210\nAadhaar: {VALID_AADHAAR}"])

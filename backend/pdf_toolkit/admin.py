@@ -359,6 +359,7 @@ class DocumentAdmin(admin.ModelAdmin):
         doc = form.instance
         if (
             doc.publish_status == PublishStatus.NEEDS_REVIEW
+            and doc.extraction_status != Document.ExtractionStatus.FAILED
             and not doc.pii_findings.filter(is_fine=False).exists()
         ):
             doc.publish_status = PublishStatus.APPROVED
