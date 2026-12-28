@@ -36,7 +36,7 @@ INSTALLED_APPS = [
 # Only logged-in users can use the API. Off by default.
 PDF_TOOLKIT_LOGIN_REQUIRED = True
 
-# Who can upload and delete documents through the API. Accepts a callable
+# Who can upload, change and delete documents through the API. Accepts a callable
 # or a dotted import path: fn(request) -> bool. Staff users only by default.
 PDF_TOOLKIT_CAN_MANAGE = "myapp.permissions.can_manage_notices"
 
@@ -61,6 +61,7 @@ A document's PDF is deleted from storage when the document is deleted, or when i
 | `GET documents/` | The newest documents, 50 per page. Add `?page=2` for older ones: `{"count", "next", "previous", "results": [{"id", "title", "uploadedAt", "pageCount", "fileUrl", "thumbnailUrl"}]}`; `thumbnailUrl` is `null` when no preview could be generated |
 | `POST documents/` | Upload a notice (`title` and `file` as `multipart/form-data`). Returns `201` with the document (plus `extractionStatus`), `400` with per-field `errors`, `401` if not logged in, or `403` if not allowed |
 | `GET documents/<id>/` | One document, with `"replacedBy"` (the latest version of the notice, or `null`) and `"replaces"` (its older versions, newest first). Each is a document with a `"kind"`: `"duplicate"` or `"revision"` |
+| `PATCH documents/<id>/` | Change a notice's `title`, its `file`, or both (`multipart/form-data`). Its id and `uploadedAt` stay the same. Returns `200` with the document (plus `extractionStatus`), and the same errors as an upload (see below) |
 | `DELETE documents/<id>/` | Delete a document and its PDF file. Returns `204`, `401` if not logged in, or `403` if not allowed |
 | `GET documents/<id>/file/` | The PDF itself |
 | `GET documents/<id>/tables/` | The tables in a document: `{"results": [{"firstPage", "lastPage", "certain", "columns", "rows": [{"page", "cells"}]}]}`. An uncertain table has `reasons` instead of `columns` and `rows` |
@@ -71,9 +72,9 @@ Each result is one page, and there are up to 20. So that one long notice can't f
 
 A search with more than 10 different words returns `400` with an `error`; a word typed twice counts once.
 
-### Uploading and deleting through the API
+### Uploading, changing and deleting through the API
 
-`POST documents/` and `DELETE documents/<id>/` require a logged-in session with a valid CSRF token and a user allowed by `PDF_TOOLKIT_CAN_MANAGE` (staff users only by default). The setting accepts either a callable or a dotted path to a function `fn(request) -> bool`:
+`POST documents/`, `PATCH documents/<id>/` and `DELETE documents/<id>/` require a logged-in session with a valid CSRF token and a user allowed by `PDF_TOOLKIT_CAN_MANAGE` (staff users only by default). The setting accepts either a callable or a dotted path to a function `fn(request) -> bool`:
 
 ```python
 # myapp/permissions.py
@@ -100,11 +101,27 @@ curl -i -b cookies.txt \
   -F "file=@samples/hostel-fee-spring-2027.pdf" \
   http://127.0.0.1:8000/api/pdf/documents/
 
-# Delete the uploaded notice (replace 12 with the returned id)
+# Correct its title (replace 12 with the returned id)
+curl -i -X PATCH -b cookies.txt \
+  -H "X-CSRFToken: $CSRF" \
+  -F "title=Hostel fee notice, Spring 2027" \
+  http://127.0.0.1:8000/api/pdf/documents/12/
+
+# Replace its PDF
+curl -i -X PATCH -b cookies.txt \
+  -H "X-CSRFToken: $CSRF" \
+  -F "file=@samples/library-rules.pdf" \
+  http://127.0.0.1:8000/api/pdf/documents/12/
+
+# Delete it
 curl -i -X DELETE -b cookies.txt \
   -H "X-CSRFToken: $CSRF" \
   http://127.0.0.1:8000/api/pdf/documents/12/
 ```
+
+`PATCH` leaves a field that isn't sent as it is, and saves nothing if any field is wrong. A new file is read again, like one replaced in the admin, and the old one is deleted from storage. Changing only the title doesn't read the PDF again.
+
+A new file is checked for personal details like any other, even if the old one was approved in a review. A published notice is hidden until that's done, which with Celery can be after the response. It's then published if the new file has no personal details, and held for a review if it has. A notice that is already held can be changed too, and a new title alone never changes whether a notice is published.
 
 Scanned notices are read with OCR if Tesseract and the optional `ocr` packages are installed (see CONTRIBUTING.md); otherwise their pages stay without text. Each page is read on its own, and the admin shows for each page whether its text came from the PDF or from OCR, or why it's missing. The "Pages without text" filter lists documents where only some pages have no text.
 
@@ -318,7 +335,7 @@ The toolbar's "Dim pages" button (a moon) shows the pages light on dark, for rea
 
 Dimming keeps colours. White paper becomes dark grey (#181818) and black text light grey, and every other colour keeps its hue and is made lighter or darker so it stands out from the page about as much as it did from white paper: red text stays red and readable, links stay blue, and light shading such as zebra rows and pale yellow headers stays visible as a darker tint. Photos and logos (images in the PDF) keep their real colours, and highlight annotations stay highlighted, a little darker so they aren't glaring. A page whose images cover three quarters of it or more is treated as a scan and dimmed like any other page. Logos drawn as shapes rather than images are dimmed like text, keeping their colours.
 
-The browser does the dimming as it paints the page (an SVG filter), so pressing the button never draws the page again, and nothing else changes: thumbnails, downloads, printing and the PDF itself stay as they are. It's tested in Chrome; check Safari and Firefox before relying on it there.
+The browser does the dimming as it paints the page (an SVG filter), so pressing the button never draws the page again, and nothing else changes: thumbnails, downloads, printing and the PDF itself stay as they are. It's tested in Chrome, Firefox and Safari's engine (WebKit); WebKit blends anti-aliased edges on preserved logos slightly softer (~1.7/255 mean RGB difference).
 
 A PDF that has an outline, the list of chapters a desktop PDF reader shows in a side panel, gets a **Contents** button at the left of the toolbar. It opens the outline beside the pages. Entries with entries under them open and close, and start open if the PDF says so. Choosing an entry goes to its page, and to the place on it if the PDF says where, even if that page hasn't been drawn yet; `onPageChange` reports the page. An entry that points to a website is followed only if it is `http`, `https` or `mailto`, and an entry whose destination is broken says so without stopping the others. When the viewer is narrower than 560px, as on a phone, the contents cover the pages and close once you choose. From the keyboard, the button opens the contents and moves focus to the first entry, and Escape closes them and puts focus back on the button. A PDF with no outline has no button. `samples/hostel-mess-handbook.pdf` has a nested one.
 

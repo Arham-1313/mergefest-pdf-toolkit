@@ -413,7 +413,7 @@ def _record_failure(document, pdf_bytes, error, expected_version=None):
         )
         locked.extraction_started_at = locked.extraction_heartbeat_at = None
         locked.extraction_status = Document.ExtractionStatus.FAILED
-        if not same_file and locked.publish_status in (PublishStatus.PENDING, PublishStatus.CLEAN):
+        if not same_file and locked.publish_status != PublishStatus.NEEDS_REVIEW:
             locked.publish_status = PublishStatus.NEEDS_REVIEW
             fields.append("publish_status")
         locked.save(update_fields=fields)
@@ -544,7 +544,8 @@ def index_document(document, expected_version=None):
                 expected_version,
             )
             return False
-        if result.ocr_unavailable and locked.file_sha256 == sha256:
+        same_file = locked.file_sha256 == sha256
+        if result.ocr_unavailable and same_file:
             _keep_earlier_ocr(locked, result)
         locked.pages.all().delete()
         Page.objects.bulk_create(
@@ -571,9 +572,11 @@ def index_document(document, expected_version=None):
                 )
                 for item in detected
             )
-            if locked.publish_status != PublishStatus.APPROVED:
+            if not same_file or locked.publish_status != PublishStatus.APPROVED:
                 locked.publish_status = PublishStatus.NEEDS_REVIEW
-        elif locked.publish_status != PublishStatus.REDACTED:
+        elif locked.publish_status != PublishStatus.REDACTED and (
+            not same_file or locked.publish_status != PublishStatus.APPROVED
+        ):
             locked.publish_status = PublishStatus.CLEAN
 
         if locked.publish_status == PublishStatus.NEEDS_REVIEW:
@@ -644,13 +647,16 @@ def schedule_extraction(document, *, stuck_only=False, replacement=False):
             | stuck_filter()
         )
     version = document.extraction_version + 1
-    updated = candidates.update(
-        extraction_version=version,
-        extraction_status=Document.ExtractionStatus.WAITING,
-        extraction_started_at=None,
-        extraction_heartbeat_at=None,
-        index_error="",
-    )
+    fields = {
+        "extraction_version": version,
+        "extraction_status": Document.ExtractionStatus.WAITING,
+        "extraction_started_at": None,
+        "extraction_heartbeat_at": None,
+        "index_error": "",
+    }
+    if replacement and celery_enabled:
+        fields["publish_status"] = PublishStatus.PENDING
+    updated = candidates.update(**fields)
     if not updated:
         return SKIPPED
 
@@ -658,6 +664,8 @@ def schedule_extraction(document, *, stuck_only=False, replacement=False):
     document.extraction_status = Document.ExtractionStatus.WAITING
     document.extraction_started_at = document.extraction_heartbeat_at = None
     document.index_error = ""
+    if replacement and celery_enabled:
+        document.publish_status = PublishStatus.PENDING
     if celery_enabled:
         doc_id = document.pk
         transaction.on_commit(lambda: index_document_task.delay(doc_id, version))

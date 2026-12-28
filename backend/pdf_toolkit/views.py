@@ -6,9 +6,11 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.core.validators import FileExtensionValidator
-from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse, QueryDict
+from django.http.multipartparser import MultiPartParserError
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
+from django.utils.datastructures import MultiValueDict
 from django.utils.module_loading import import_string
 from django.views.decorators.http import require_GET, require_http_methods
 
@@ -129,43 +131,60 @@ def _document_list_get(request):
     )
 
 
+def _clean_fields(data, files, fields):
+    """Check the given fields of an upload or a change.
+
+    Returns the values to save, and one error message for each wrong field.
+    """
+    values, errors = {}, {}
+    if "title" in fields:
+        title = data.get("title", "").strip()
+        max_length = Document._meta.get_field("title").max_length
+        if not title:
+            errors["title"] = "This field is required."
+        elif len(title) > max_length:
+            errors["title"] = f"Ensure this value has at most {max_length} characters."
+        else:
+            values["title"] = title
+
+    if "file" in fields:
+        uploaded = files.get("file")
+        if uploaded is None:
+            errors["file"] = "This field is required."
+        else:
+            try:
+                PDF_EXTENSION_VALIDATOR(uploaded)
+                validate_pdf_upload(uploaded)
+                values["file"] = uploaded
+            except ValidationError as error:
+                errors["file"] = " ".join(error.messages)
+    return values, errors
+
+
+def managed_document_json(pk):
+    """A document as the people who manage it get it after an upload or a change."""
+    # Reading the PDF also changes the thumbnail and the signature, so start afresh.
+    document = Document.objects.select_related("signature_check").get(pk=pk)
+    return {
+        **document_json(document),
+        **versions_json(document),
+        "extractionStatus": document.extraction_status,
+    }
+
+
 def _document_create(request):
     denied = _check_manage_permission(request)
     if denied is not None:
         return denied
 
-    errors = {}
-    title = request.POST.get("title", "").strip()
-    max_length = Document._meta.get_field("title").max_length
-    if not title:
-        errors["title"] = "This field is required."
-    elif len(title) > max_length:
-        errors["title"] = f"Ensure this value has at most {max_length} characters."
-
-    uploaded = request.FILES.get("file")
-    if uploaded is None:
-        errors["file"] = "This field is required."
-    else:
-        try:
-            PDF_EXTENSION_VALIDATOR(uploaded)
-            validate_pdf_upload(uploaded)
-        except ValidationError as error:
-            errors["file"] = " ".join(error.messages)
-
+    values, errors = _clean_fields(request.POST, request.FILES, ["title", "file"])
     if errors:
         return JsonResponse({"errors": errors}, status=400)
 
-    document = Document(title=title, file=uploaded)
+    document = Document(**values)
     document.save()
     schedule_extraction(document)
-    document.refresh_from_db()
-
-    payload = {
-        **document_json(document),
-        **versions_json(document),
-        "extractionStatus": document.extraction_status,
-    }
-    return JsonResponse(payload, status=201)
+    return JsonResponse(managed_document_json(document.pk), status=201)
 
 
 @require_http_methods(["GET", "POST"])
@@ -201,6 +220,50 @@ def _document_detail_get(request, pk):
     return JsonResponse({**document_json(document), **versions_json(document)})
 
 
+def _read_form(request):
+    """The form data and files of a PATCH, which Django only reads for a POST.
+
+    Returns None if the body isn't a form.
+    """
+    if request.content_type == "multipart/form-data":
+        return request.parse_file_upload(request.META, request)
+    if request.content_type == "application/x-www-form-urlencoded":
+        return QueryDict(request.body, encoding=request.encoding), MultiValueDict()
+    return None
+
+
+def _document_update(request, pk):
+    denied = _check_manage_permission(request)
+    if denied is not None:
+        return denied
+    document = get_object_or_404(Document, pk=pk)
+
+    try:
+        form = _read_form(request)
+    except MultiPartParserError:
+        return JsonResponse({"error": "The form data couldn't be read."}, status=400)
+    if form is None:
+        return JsonResponse({"error": "Send the changes as multipart/form-data."}, status=415)
+    data, files = form
+    sent = [field for field in ("title", "file") if field in data or field in files]
+    if not sent:
+        return JsonResponse({"error": "Send a title, a file, or both."}, status=400)
+    values, errors = _clean_fields(data, files, sent)
+    if errors:
+        return JsonResponse({"errors": errors}, status=400)
+
+    if "file" in values and document.publish_status in PUBLISHED_STATUSES:
+        # Only the old file was checked, so the new one stays hidden until it is too.
+        values["publish_status"] = PublishStatus.PENDING
+    for field, value in values.items():
+        setattr(document, field, value)
+    # Only these fields: the PDF may be being read right now, which saves the others.
+    document.save(update_fields=list(values))
+    if "file" in values:
+        schedule_extraction(document, replacement=True)
+    return JsonResponse(managed_document_json(document.pk))
+
+
 def _document_delete(request, pk):
     denied = _check_manage_permission(request)
     if denied is not None:
@@ -210,8 +273,10 @@ def _document_delete(request, pk):
     return HttpResponse(status=204)
 
 
-@require_http_methods(["GET", "DELETE"])
+@require_http_methods(["GET", "PATCH", "DELETE"])
 def document_detail(request, pk):
+    if request.method == "PATCH":
+        return _document_update(request, pk)
     if request.method == "DELETE":
         return _document_delete(request, pk)
     return _document_detail_get(request, pk)

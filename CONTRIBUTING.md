@@ -146,6 +146,10 @@ npm run lint
 npm run format
 npm run build
 npm run build:demo
+
+# install Chromium, Firefox and WebKit once, then run Playwright checks
+npx playwright install chromium firefox webkit
+npm run test:a11y
 ```
 
 `ruff format .` and `npm run format` fix the formatting of your files, so commit what they change.
