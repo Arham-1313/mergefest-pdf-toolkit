@@ -584,6 +584,82 @@ def test_a_file_overwritten_under_the_same_name_counts_as_replaced(saved, client
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("save_object", [False, True])
+def test_a_file_stored_with_fieldfile_save_under_the_same_name_counts_as_replaced(
+    saved, client, queue, django_capture_on_commit_callbacks, save_object
+):
+    exam = notice(saved)
+    queue.run_all()
+    name = exam.attachment.name
+    storage = exam.attachment.storage
+    assert search(client, "Forenoon")
+
+    # attachment.save() writes to storage at once, and this storage keeps the name.
+    storage.delete(name)
+    keep_name = mock.patch.object(
+        FileSystemStorage, "get_available_name", lambda self, name, max_length=None: name
+    )
+    with keep_name, django_capture_on_commit_callbacks(execute=True):
+        exam.attachment.save(EXAM, sample(FEE), save=save_object)
+        if not save_object:
+            exam.save()
+    assert exam.attachment.name == name
+
+    indexed = waiting(exam)
+    assert indexed.publish_status == "pending" and not indexed.pages.exists()
+    assert search(client, "Forenoon") == []
+    assert len(queue.sent) == 1
+    assert queue.run_all() == [True]
+    assert search(client, "mess advance")[0]["object"]["id"] == exam.pk
+    assert search(client, "Forenoon") == []
+
+
+@pytest.mark.django_db
+def test_fieldfile_save_of_the_same_pdf_keeps_an_approval(saved, queue):
+    held = saved(Notice(subject="Placement", attachment=with_details()))
+    queue.run_all()
+    indexed = waiting(held)
+    indexed.publish_status = "approved"
+    indexed.save(update_fields=["publish_status"])
+
+    held.attachment.save("placement.pdf", with_details(), save=False)
+    saved(held)
+
+    assert queue.sent == []
+    indexed.refresh_from_db()
+    assert indexed.publish_status == "approved"
+    assert indexed.file_name == held.attachment.name
+
+
+@pytest.mark.django_db
+def test_fieldfile_save_of_a_plain_file_object_is_hashed_too(saved, queue):
+    import io
+
+    exam = notice(saved)
+    queue.run_all()
+
+    exam.attachment.save("fee.pdf", io.BytesIO((SAMPLES / FEE).read_bytes()), save=False)
+    saved(exam)
+
+    assert waiting(exam).publish_status == "pending"
+    assert len(queue.sent) == 1
+
+
+def test_unregistering_gives_the_field_its_own_file_class_back():
+    field = JobDescription._meta.get_field("pdf")
+    noting = field.attr_class
+    registry.unregister(JobDescription)
+    try:
+        assert field.attr_class is not noting
+        assert issubclass(noting, field.attr_class)
+    finally:
+        registry.register(
+            JobDescription, file_field="pdf", file_url=lambda jd: f"/placement/jd/{jd.pk}/file/"
+        )
+    assert field.attr_class is not noting and issubclass(field.attr_class, noting.__mro__[1])
+
+
+@pytest.mark.django_db
 def test_an_upload_that_cant_be_hashed_counts_as_replaced(saved, queue):
     exam = notice(saved)
     queue.run_all()

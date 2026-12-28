@@ -24,11 +24,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from django.core.exceptions import ImproperlyConfigured
+from django.core.files import File
 from django.db import models, transaction
 from django.db.models.signals import post_delete, post_save, pre_save
 
-# Set on an object between pre_save and post_save: the hash of the file this save uploads.
+# Set on an object until its next post_save: the hash of a file stored for it since the last one.
 _UPLOAD = "_pdf_toolkit_uploaded_sha256"
+# The class each registered field made its files with before it was registered.
+_file_classes: dict[type[models.Model], type] = {}
 
 
 @dataclass(frozen=True)
@@ -93,6 +96,8 @@ def register(
 
     registration = Registration(model, file_field, title, url, date, file_url, visible_to)
     _registry[model] = registration
+    _file_classes[model] = field.attr_class
+    field.attr_class = _noting_stored_files(field.attr_class)
     uid = f"pdf_toolkit:{registration.label}"
     pre_save.connect(_saving, sender=model, weak=False, dispatch_uid=uid)
     post_save.connect(_saved, sender=model, weak=False, dispatch_uid=uid)
@@ -104,6 +109,7 @@ def unregister(model):
     """Stop indexing `model`. Its existing index is kept until it's reindexed or deleted."""
     registration = _registry.pop(model, None)
     if registration:
+        model._meta.get_field(registration.file_field).attr_class = _file_classes.pop(model)
         uid = f"pdf_toolkit:{registration.label}"
         pre_save.disconnect(sender=model, dispatch_uid=uid)
         post_save.disconnect(sender=model, dispatch_uid=uid)
@@ -136,13 +142,13 @@ def _saving(sender, instance, raw=False, update_fields=None, **kwargs):
     registration = _registry.get(sender)
     if raw or registration is None:
         return
-    instance.__dict__.pop(_UPLOAD, None)
     # save(update_fields=...) without the file field doesn't store a new file.
     if update_fields is not None and registration.file_field not in update_fields:
         return
     try:
         fieldfile = getattr(instance, registration.file_field)
         # Django saves a FieldFile to storage in this save only if it isn't committed.
+        # One stored earlier with attachment.save() has left its own note already.
         if not fieldfile or getattr(fieldfile, "_committed", True) or not use_celery():
             return
         instance.__dict__[_UPLOAD] = _sha256(fieldfile.file)
@@ -151,7 +157,33 @@ def _saving(sender, instance, raw=False, update_fields=None, **kwargs):
         instance.__dict__[_UPLOAD] = ""
 
 
+def _noting_stored_files(file_class):
+    """A FieldFile class that notes the hash of what `attachment.save(name, content)` stores.
+
+    That call writes to storage at once, so by the time the object is saved
+    the file looks like the one already there, and where storage keeps the
+    name of a file it overwrites, the name is the same too.
+    """
+
+    class NotingFieldFile(file_class):
+        def save(self, name, content, save=True):
+            from .extraction import use_celery
+
+            try:
+                if use_celery():
+                    self.instance.__dict__[_UPLOAD] = _sha256(content)
+            except Exception:
+                self.instance.__dict__[_UPLOAD] = ""
+            return super().save(name, content, save=save)
+
+    NotingFieldFile.__name__ = file_class.__name__
+    NotingFieldFile.__qualname__ = file_class.__qualname__
+    return NotingFieldFile
+
+
 def _sha256(upload):
+    if not hasattr(upload, "chunks"):
+        upload = File(upload)
     digest = hashlib.sha256()
     for chunk in upload.chunks():
         digest.update(chunk)
