@@ -317,31 +317,91 @@ def _uploaded_between(matches, document, date_from, date_to):
     return matches
 
 
+COMMON_TABLE_WORDS = frozenset(
+    {
+        "the",
+        "and",
+        "for",
+        "with",
+        "from",
+        "that",
+        "this",
+        "are",
+        "was",
+        "were",
+        "has",
+        "have",
+        "had",
+        "not",
+        "but",
+        "all",
+        "can",
+        "per",
+    }
+)
+# Token boundaries that work identically in SQLite REGEXP and PostgreSQL ~*.
+_TOKEN_SEP = r"""(^|[\s.,;:!?()[\]{}"'/\-|])"""
+_TOKEN_END = r"""($|[\s.,;:!?()[\]{}"'/\-|])"""
+
+
+def _table_word_filter(term):
+    """Build a Q filter for one query word inside TableRow.text.
+
+    Pure numbers match at digit boundaries so "12" does not match "2012".
+    Short tokens (<= 2 chars) and common filler words match as standalone tokens
+    so "in", "to", "for", or "E1" do not match inside unrelated words.
+    Longer words match case-insensitively anywhere in the row.
+    """
+    escaped = re.escape(term)
+    if term.isdigit():
+        return Q(text__iregex=rf"(^|[^0-9०-९]){escaped}([^0-9०-९]|$)")
+    if len(term) <= 2 or term.lower() in COMMON_TABLE_WORDS:
+        return Q(text__iregex=rf"{_TOKEN_SEP}{escaped}{_TOKEN_END}")
+    return Q(text__icontains=term)
+
+
 def search_table_rows(query, limit=20, date_from=None, date_to=None, include_replaced=False):
-    """Find table rows with a cell that contains the query, newest documents
-    first, with the same dates as search_pages. Tables we aren't sure about
-    are never searched, nor are replaced documents unless `include_replaced`."""
-    query = split_ligatures(" ".join(query.split()))
+    """Find table rows matching the query, newest documents first, with the same
+    dates as search_pages.
+
+    Rows with the whole query inside one cell come first; when any exist, only
+    those are returned. Otherwise, rows containing every query word across any
+    cells in any order are returned. Tables we aren't sure about are never
+    searched, nor are replaced documents unless `include_replaced`.
+    """
+    query = split_ligatures(unicodedata.normalize("NFC", " ".join(query.split())))
     if len(query) < MIN_QUERY_LENGTH:
         return []
+    words = _different_words(query)
+    if len(words) > MAX_QUERY_WORDS:
+        raise TooManyWords(f"Use at most {MAX_QUERY_WORDS} different words.")
 
-    # TableRow.text has a line break between cells and the query can't have
-    # one, so a match is always inside one cell.
     rows = _uploaded_between(TableRow.objects.all(), "table__document", date_from, date_to)
     if not include_replaced:
         rows = rows.filter(not_superseded("table__document_id"))
-    return list(
+    base = (
         rows.exclude(table__document__publish_status=PublishStatus.PENDING)
         .exclude(table__document__publish_status=PublishStatus.NEEDS_REVIEW)
-        .filter(
-            table__certain=True,
-            text__icontains=query,
-        )
+        .filter(table__certain=True)
         .select_related("table__document__signature_check")
-        .order_by(
-            "-table__document__uploaded_at", "-table__document_id", "table__number", "number"
-        )[:limit]
     )
+    order = (
+        "-table__document__uploaded_at",
+        "-table__document_id",
+        "table__number",
+        "number",
+    )
+
+    # TableRow.text has a line break between cells and the query has none, so
+    # text__icontains=query matches only when the whole query is in one cell.
+    single_cell = list(base.filter(text__icontains=query).order_by(*order)[:limit])
+    if single_cell or len(words) < 2:
+        return single_cell
+
+    multi_cell = base
+    for term in words:
+        multi_cell = multi_cell.filter(_table_word_filter(term))
+    return list(multi_cell.order_by(*order)[:limit])
 
 
 def _match_every_word_postgres(words):

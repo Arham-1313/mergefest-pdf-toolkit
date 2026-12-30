@@ -266,3 +266,77 @@ def test_registered_pdfs_give_pages_but_no_table_rows(
     assert sorted("object" in result for result in data["results"]) == [False, True]
     assert [row["document"]["id"] for row in data["tableRows"]] == [exam.pk]
     assert Table.objects.count() == 1
+
+
+def test_matches_words_across_different_cells_in_any_order(client, add_sample):
+    exam = add_sample("exam-schedule-autumn-2026.pdf")
+
+    data = client.get(reverse("pdf_toolkit:search"), {"q": "15 Dec 2026 Slot E1"}).json()
+
+    [row] = data["tableRows"]
+    assert row["document"]["id"] == exam.pk
+    assert row["page"] == 1
+    assert dict(zip(row["columns"], row["cells"], strict=True)) == {
+        "Date": "15 Dec 2026",
+        "Forenoon (09:30-12:30)": "Slot E1",
+        "Afternoon (14:30-17:30)": "Slot F1",
+    }
+    assert found_cells("Slot E1 2026 Dec 15") == [row["cells"]]
+
+
+def test_short_words_and_numbers_do_not_match_unrelated_rows(db):
+    add_rows(
+        [
+            ["12 Dec 2026", "Slot E1"],
+            ["15 Dec 2012", "Slot E1"],
+            ["15 Dec 2026", "Slot E10"],
+            ["All hostels", "23114001"],
+            ["Information", "Mathematics"],
+            ["१२ नियम", "छात्रावास"],
+            ["२०१२", "छात्रावास"],
+        ]
+    )
+
+    # Single-cell searches stay unchanged, including common words and digits inside longer tokens.
+    assert found_cells("all") == [["All hostels", "23114001"]]
+    assert found_cells("2311") == [["All hostels", "23114001"]]
+    assert found_cells("12") == [["12 Dec 2026", "Slot E1"], ["15 Dec 2012", "Slot E1"]]
+
+    # Multi-cell searches do not match numbers inside longer ASCII or Hindi numbers.
+    assert found_cells("12 Slot E1") == [["12 Dec 2026", "Slot E1"]]
+    assert found_cells("१२ छात्रावास") == [["१२ नियम", "छात्रावास"]]
+    assert found_cells("15 E1") == [["15 Dec 2012", "Slot E1"]]
+    assert found_cells("for the") == []
+    assert found_cells("in Slot") == []
+
+
+def test_both_ways_of_typing_hindi_ra_find_the_same_rows(db):
+    add_rows([["सड़क सुरक्षा", "नियम 12"]])
+
+    assert found_cells("स\u095cक 12") == [["सड़क सुरक्षा", "नियम 12"]]
+    assert found_cells("स\u0921\u093cक 12") == [["सड़क सुरक्षा", "नियम 12"]]
+
+
+def test_multi_cell_search_keeps_uncertain_held_and_replaced_out(db):
+    from pdf_toolkit.models import PublishStatus
+
+    add_rows([["15 Dec 2026", "Slot E1"]], certain=False, title="Uncertain")
+    pending = add_rows([["15 Dec 2026", "Slot E1"]], title="Pending")
+    Document.objects.filter(pk=pending.pk).update(publish_status=PublishStatus.PENDING)
+    review = add_rows([["15 Dec 2026", "Slot E1"]], title="Review")
+    Document.objects.filter(pk=review.pk).update(publish_status=PublishStatus.NEEDS_REVIEW)
+
+    old_doc = add_rows([["15 Dec 2026", "Slot E1"]], title="Replaced")
+    new_doc = add_rows([["16 Dec 2026", "Slot F1"]], title="Current")
+    Document.objects.filter(pk=old_doc.pk).update(replaced_by=new_doc)
+
+    valid = add_rows([["15 Dec 2026", "Slot E1"]], title="Valid")
+    uploaded(valid, datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc))
+
+    rows = search_table_rows(
+        "15 Dec 2026 Slot E1",
+        date_from=date(2026, 12, 1),
+        date_to=date(2026, 12, 31),
+        limit=1,
+    )
+    assert [row.table.document.title for row in rows] == ["Valid"]
