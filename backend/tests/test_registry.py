@@ -1,5 +1,8 @@
 """Apps registering their own models' PDFs: the whole flow, with tests/testapp."""
 
+import copy
+import io
+import pickle
 from datetime import date, datetime, timezone
 from unittest import mock
 
@@ -7,6 +10,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ImproperlyConfigured
+from django.core.files import File
 from django.core.files.base import ContentFile
 from django.core.files.storage import FileSystemStorage
 from django.core.management import call_command
@@ -657,6 +661,113 @@ def test_unregistering_gives_the_field_its_own_file_class_back():
             JobDescription, file_field="pdf", file_url=lambda jd: f"/placement/jd/{jd.pk}/file/"
         )
     assert field.attr_class is not noting and issubclass(field.attr_class, noting.__mro__[1])
+
+
+class Stream(io.RawIOBase):
+    """A file that can only be read once from start to end, like urlopen()'s response."""
+
+    def __init__(self, data, says_seekable=False):
+        self.data, self.says_seekable = io.BytesIO(data), says_seekable
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return self.says_seekable
+
+    def readinto(self, buffer):
+        return self.data.readinto(buffer)
+
+    def seek(self, *args):
+        raise io.UnsupportedOperation("seek")
+
+    def tell(self):
+        raise io.UnsupportedOperation("tell")
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("says_seekable", [False, True])
+@pytest.mark.parametrize(
+    "how", ["with the save", "attachment.save()", "attachment.save() of a bare stream"]
+)
+def test_a_file_that_cant_be_rewound_is_stored_whole(saved, client, queue, how, says_seekable):
+    content = (SAMPLES / FEE).read_bytes()
+    exam = notice(saved)
+    queue.run_all()
+
+    stream = Stream(content, says_seekable)
+    if how == "with the save":
+        exam.attachment = File(stream, name="fee.pdf")
+    elif how == "attachment.save()":
+        exam.attachment.save("fee.pdf", File(stream), save=False)
+    else:
+        exam.attachment.save("fee.pdf", stream, save=False)
+    saved(exam)
+
+    with exam.attachment.storage.open(exam.attachment.name) as stored:
+        assert stored.read() == content
+    # It couldn't be hashed in the request, so it counts as a new file.
+    assert waiting(exam).publish_status == "pending"
+    assert queue.run_all() == [True]
+    assert search(client, "mess advance")[0]["object"]["id"] == exam.pk
+    assert search(client, "Forenoon") == []
+
+
+@pytest.mark.django_db
+def test_without_celery_a_file_that_cant_be_rewound_is_stored_whole(saved, client):
+    content = (SAMPLES / FEE).read_bytes()
+
+    fee = saved(Notice(subject="Hostel fee", attachment=File(Stream(content), name="fee.pdf")))
+
+    with fee.attachment.storage.open(fee.attachment.name) as stored:
+        assert stored.read() == content
+    assert search(client, "mess advance")[0]["object"]["id"] == fee.pk
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("celery", [False, True])
+def test_an_object_whose_file_was_read_can_be_pickled_and_cached(saved, settings, celery):
+    from django.core.cache import cache
+
+    exam = notice(saved)
+    if celery:
+        settings.PDF_TOOLKIT_USE_CELERY = True
+    exam = Notice.objects.get(pk=exam.pk)
+    name = exam.attachment.name
+
+    loaded = pickle.loads(pickle.dumps(exam))
+    cache.set("notice", exam)
+    cached = cache.get("notice")
+    copied = copy.deepcopy(exam)
+
+    for other in (loaded, cached, copied):
+        assert other.pk == exam.pk
+        assert other.attachment.name == name
+        # Still a file of the field, tied to its object, that can be read and replaced.
+        assert type(other.attachment) is Notice._meta.get_field("attachment").attr_class
+        assert other.attachment.instance is other
+        with other.attachment.open("rb") as stored:
+            assert stored.read() == (SAMPLES / EXAM).read_bytes()
+    assert pickle.loads(pickle.dumps(exam.attachment)).name == name
+
+
+@pytest.mark.django_db
+def test_a_pickled_object_can_be_loaded_after_its_model_is_unregistered(saved):
+    job = saved(JobDescription(company="Acme", pdf=sample(EXAM)))
+    job = JobDescription.objects.get(pk=job.pk)
+    # Reading the field makes its file object, which is then pickled with the job.
+    name = job.pdf.name
+    pickled = pickle.dumps(job)
+
+    registry.unregister(JobDescription)
+    try:
+        loaded = pickle.loads(pickled)
+        assert loaded.pdf.name == name
+        assert type(loaded.pdf) is JobDescription._meta.get_field("pdf").attr_class
+    finally:
+        registry.register(
+            JobDescription, file_field="pdf", file_url=lambda jd: f"/placement/jd/{jd.pk}/file/"
+        )
 
 
 @pytest.mark.django_db

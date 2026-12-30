@@ -176,14 +176,29 @@ def _noting_stored_files(file_class):
                 self.instance.__dict__[_UPLOAD] = ""
             return super().save(name, content, save=save)
 
+        def __reduce__(self):
+            # This class is made here, so pickle can't find it by name. The field can be
+            # found, and says which class its files are made with where this is loaded.
+            return _file_of, (self.field,), self.__getstate__()
+
     NotingFieldFile.__name__ = file_class.__name__
     NotingFieldFile.__qualname__ = file_class.__qualname__
     return NotingFieldFile
 
 
+def _file_of(field):
+    """An empty file object of `field`'s class, for pickle to put the state back into."""
+    return field.attr_class.__new__(field.attr_class)
+
+
 def _sha256(upload):
     if not hasattr(upload, "chunks"):
         upload = File(upload)
+    # Reading a stream that can't go back to its start, like File(urlopen(url)), would
+    # leave nothing for storage to save. This raises for one, before anything is read.
+    if not upload.seekable():
+        raise ValueError("The file can't be rewound, so it isn't hashed.")
+    upload.seek(0)
     digest = hashlib.sha256()
     for chunk in upload.chunks():
         digest.update(chunk)
